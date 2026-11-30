@@ -1022,7 +1022,7 @@ export class PostgresServerStorage implements ServerStorage {
       // de ligne de `validerEtAppliquerOperationStock`, aucune ligne
       // précise n'existe encore à verrouiller pour un tout premier poste.
       await client.query("SELECT pg_advisory_xact_lock(hashtext('postes_limite_pcx'))");
-      const compte = await client.query("SELECT COUNT(*)::int AS n FROM postes WHERE role = 'pcx'");
+      const compte = await client.query("SELECT COUNT(*)::int AS n FROM postes WHERE role = 'pcx' AND statut = 'actif'");
       const n = (compte.rows[0] as { n: number }).n;
       if (n >= MAX_PCX) {
         await client.query("ROLLBACK");

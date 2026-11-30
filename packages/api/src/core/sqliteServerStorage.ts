@@ -1008,7 +1008,7 @@ export class SqliteServerStorage implements ServerStorage {
     const MAX_PCX = 5;
     const db = this.db;
     const executer = db.transaction((): ResultatCreationPosteAnnexe => {
-      const { n } = db.prepare("SELECT COUNT(*) as n FROM postes WHERE role = 'pcx'").get() as { n: number };
+      const { n } = db.prepare("SELECT COUNT(*) as n FROM postes WHERE role = 'pcx' AND statut = 'actif'").get() as { n: number };
       if (n >= MAX_PCX) return { success: false, raison: "limite_atteinte" };
       const id = randomUUID();
       db.prepare("INSERT INTO postes (id, nom, role, statut, enregistre_le, updated_at) VALUES (?, NULL, 'pcx', 'actif', ?, ?)").run(id, maintenant, maintenant);

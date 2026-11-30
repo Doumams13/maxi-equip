@@ -606,7 +606,9 @@ export function FacturesScreen({
                   return (
                     <tr key={f.id} data-operation-id={f.id} style={{ borderTop: `1px solid ${defaultTokens.colors.borderSoft}`, ...styleSurbrillance(f.id) }}>
                       <td style={{ padding: "10px 16px", fontFamily: defaultTokens.typography.mono, fontWeight: 700, color: defaultTokens.colors.accent }}>{f.numero}</td>
-                      <td style={{ padding: "10px 16px", color: defaultTokens.colors.textSoft, whiteSpace: "nowrap" }}>{new Date(f.date).toLocaleDateString("fr-FR")}</td>
+                      <td style={{ padding: "10px 16px", color: defaultTokens.colors.textSoft, whiteSpace: "nowrap" }}>{new Date(f.date).toLocaleDateString("fr-FR")}{" "}
+                        <span style={{ opacity: 0.75 }}>{new Date(f.date).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>
+                      </td>
                       <td style={{ padding: "10px 16px", fontWeight: 600 }}>{f.clientNom}</td>
                       <td style={{ padding: "10px 16px" }}>
                         {nomAffiche ? (

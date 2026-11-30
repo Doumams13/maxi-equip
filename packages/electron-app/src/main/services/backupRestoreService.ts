@@ -74,6 +74,27 @@ export class BackupRestoreService {
     private readonly fermerBase: () => void
   ) {}
 
+  /**
+   * 0.12.9 — essai d'ouverture SANS aucun effet de bord (lecture seule) :
+   * la récupération d'installation s'en sert pour choisir, parmi plusieurs
+   * sauvegardes candidates, une qu'elle sait réellement ouvrir AVANT de
+   * réserver une place de poste sur le serveur.
+   */
+  cleOuvreSauvegarde(cheminBase: string, cleHex: string): boolean {
+    try {
+      const test = new DatabaseCtor(cheminBase, { readonly: true, nativeBinding: resolveNativeBindingPath() });
+      try {
+        test.pragma(`key='${cleHex.replace(/[^0-9a-fA-F]/g, "")}'`);
+        test.prepare("SELECT COUNT(*) as n FROM parametres_entreprise").get();
+        return true;
+      } finally {
+        test.close();
+      }
+    } catch {
+      return false;
+    }
+  }
+
   analyserSauvegarde(dossier: string): AnalyseSauvegarde {
     const echec = (message: string): AnalyseSauvegarde => ({ compatible: "incompatible", message, necessiteMotDePasse: false, vulnerable: false });
 

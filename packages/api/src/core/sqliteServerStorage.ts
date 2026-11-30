@@ -139,6 +139,13 @@ export class SqliteServerStorage implements ServerStorage {
         updated_at                TEXT NOT NULL
       );
 
+      -- 0.12.9 — voir serverStorage.ts (definirCleSauvegarde).
+      CREATE TABLE IF NOT EXISTS cles_sauvegarde (
+        id         TEXT PRIMARY KEY,
+        valeur     TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
       -- Correction "travail à distance / plusieurs machines en parallèle"
       -- (2026-10-22) — voir serverStorage.ts (CompteCataloguePayload) pour
       -- le raisonnement complet.
@@ -802,6 +809,28 @@ export class SqliteServerStorage implements ServerStorage {
       | { cle_chiffree_cloud_backup: string | null }
       | undefined;
     return row?.cle_chiffree_cloud_backup ?? null;
+  }
+
+  async definirCleSauvegarde(id: string, valeurJson: string): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO cles_sauvegarde (id, valeur, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET valeur = excluded.valeur, updated_at = excluded.updated_at`
+      )
+      .run(id, valeurJson, new Date().toISOString());
+  }
+
+  async getCleSauvegarde(id: string): Promise<string | null> {
+    const row = this.db.prepare("SELECT valeur FROM cles_sauvegarde WHERE id = ?").get(id) as { valeur: string } | undefined;
+    return row?.valeur ?? null;
+  }
+
+  async listerClesSauvegarde(prefixeId: string): Promise<{ id: string; valeurJson: string }[]> {
+    const rows = this.db.prepare("SELECT id, valeur FROM cles_sauvegarde WHERE substr(id, 1, ?) = ?").all(prefixeId.length, prefixeId) as {
+      id: string;
+      valeur: string;
+    }[];
+    return rows.map((r) => ({ id: r.id, valeurJson: r.valeur }));
   }
 
   async appliquerOperationCompte(payload: CompteCataloguePayload): Promise<{ applique: boolean }> {

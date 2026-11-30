@@ -38,15 +38,24 @@ afterEach(() => {
 
 describe("verifierEtRestaurerInstallation — durcissement 'aucune sauvegarde disponible'", () => {
   it("mot de passe valide mais aucune sauvegarde disponible → NE configure JAMAIS la synchronisation (sinon la récupération d'une autre installation pourrait être écrasée par creerAdminInitial)", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ jwt: "jwt-frais", downloadUrls: null, cleChiffreeSauvegarde: null, cleChiffreeCloudBackup: null }), { status: 200 }))
-    );
-
+    // Serveur 0.12.9 : liste vide.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ configuree: true, candidats: [] }), { status: 200 })));
     const resultat = await verifierEtRestaurerInstallation("motdepasseAdminExistant", creerFakeRestoreService());
-
     expect(resultat.success).toBe(false);
     expect(resultat.etape).toBe("aucune_sauvegarde_disponible");
+    expect(definirConfigurationSyncLocaleMock).not.toHaveBeenCalled();
+
+    // Serveur plus ancien (route lister-sauvegardes inconnue) : ancien mécanisme, même garantie.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.includes("lister-sauvegardes")
+          ? new Response(null, { status: 404 })
+          : new Response(JSON.stringify({ jwt: "jwt-frais", downloadUrls: null, cleChiffreeSauvegarde: null, cleChiffreeCloudBackup: null }), { status: 200 })
+      )
+    );
+    const resultatAncien = await verifierEtRestaurerInstallation("motdepasseAdminExistant", creerFakeRestoreService());
+    expect(resultatAncien.etape).toBe("aucune_sauvegarde_disponible");
     expect(definirConfigurationSyncLocaleMock).not.toHaveBeenCalled();
   });
 

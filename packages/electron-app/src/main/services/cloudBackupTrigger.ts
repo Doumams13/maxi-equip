@@ -1,3 +1,4 @@
+import { prefixeSauvegardeCloudPoste, pousserClePosteSauvegarde } from "./cleSauvegardePoste.js";
 import { basename, join } from "node:path";
 import { statSync } from "node:fs";
 import type { BackupService } from "./backupService.js";
@@ -82,7 +83,7 @@ export async function envoyerBackupVersCloudSiConfigure(cheminDossierBackup: str
       accessKeyId: config.accessKeyId,
       secretAccessKey: config.secretAccessKey,
     });
-    const service = new CloudBackupService(provider);
+    const service = new CloudBackupService(provider, prefixeSauvegardeCloudPoste());
     const nomBackup = basename(cheminDossierBackup);
 
     // Gestion d'espace AVANT toute tentative d'upload (point 6, audit du
@@ -111,6 +112,8 @@ export async function envoyerBackupVersCloudSiConfigure(cheminDossierBackup: str
     }
 
     noterReussiteSauvegardeCloud();
+    // 0.12.9 — la clé de ce poste accompagne sa sauvegarde (récupérable depuis n'importe quel poste).
+    await pousserClePosteSauvegarde();
     // Purge UNIQUEMENT après succès + vérification d'intégrité déjà
     // effectuée dans sauvegarderVersLeCloud (règle impérative).
     await service.purgerAnciennesSauvegardesCloud();
@@ -176,7 +179,7 @@ export async function diagnosticSauvegardeCloud(): Promise<DiagnosticSauvegardeC
         accessKeyId: config.accessKeyId,
         secretAccessKey: config.secretAccessKey,
       });
-      const entrees = await new CloudBackupService(provider).listerSauvegardesCloudDetaillees();
+      const entrees = await new CloudBackupService(provider, prefixeSauvegardeCloudPoste()).listerSauvegardesCloudDetaillees();
       const plusRecente = entrees.map((e) => e.createdAt).sort().pop() ?? null;
       initialiserDerniereReussiteSiInconnue(plusRecente);
     } catch (err) {
@@ -218,7 +221,8 @@ function creerServiceCloud(config: NonNullable<ReturnType<typeof getConfiguratio
       forcePathStyle: true,
       accessKeyId: config.accessKeyId,
       secretAccessKey: config.secretAccessKey,
-    })
+    }),
+    prefixeSauvegardeCloudPoste()
   );
 }
 
@@ -280,9 +284,17 @@ export function doitRenvoyerDerniereSauvegarde(
   return new Date(derniereLocaleCreatedAt).getTime() > new Date(derniereReussiteCloud).getTime();
 }
 
+let clePousseeCetteSession = false;
+
 export function declencherSauvegardeAutoEtCloudSiNecessaire(
   backupService: Pick<BackupService, "creerSauvegardeAutomatiqueSiNecessaire"> & Partial<Pick<BackupService, "listerSauvegardesAutomatiques">>
 ): void {
+  // 0.12.9 — une fois par session : (re)dépose la clé de ce poste, pour que
+  // les postes mis à jour soient récupérables sans attendre leur prochaine sauvegarde.
+  if (!clePousseeCetteSession) {
+    clePousseeCetteSession = true;
+    void pousserClePosteSauvegarde();
+  }
   try {
     const resultat = backupService.creerSauvegardeAutomatiqueSiNecessaire();
     if (resultat?.success && resultat.chemin) {

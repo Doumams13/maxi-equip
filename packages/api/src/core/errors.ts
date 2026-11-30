@@ -40,6 +40,12 @@ export class NotFoundError extends ApiError {
   }
 }
 
+export class ConflictError extends ApiError {
+  constructor(message = "Conflit avec l'état actuel du serveur.") {
+    super(409, "conflict", message);
+  }
+}
+
 export class TooManyRequestsError extends ApiError {
   constructor(message = "Trop de tentatives — réessayez plus tard.") {
     super(429, "too_many_requests", message);

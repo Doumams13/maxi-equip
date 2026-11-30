@@ -289,6 +289,14 @@ export class PostgresServerStorage implements ServerStorage {
     await this.pool.query(`
       ALTER TABLE installation_recuperation ADD COLUMN IF NOT EXISTS cle_chiffree_cloud_backup TEXT;
     `);
+    // 0.12.9 — voir serverStorage.ts (definirCleSauvegarde).
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS cles_sauvegarde (
+        id         TEXT PRIMARY KEY,
+        valeur     TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
 
     // BUG RÉEL CORRIGÉ (2026-10-07) : même raisonnement que ci-dessus —
     // `CREATE TABLE IF NOT EXISTS` ne touche jamais une table déjà
@@ -818,6 +826,24 @@ export class PostgresServerStorage implements ServerStorage {
     const res = await this.pool.query(`SELECT cle_chiffree_cloud_backup FROM installation_recuperation WHERE id = 'singleton'`);
     const row = res.rows[0] as { cle_chiffree_cloud_backup: string | null } | undefined;
     return row?.cle_chiffree_cloud_backup ?? null;
+  }
+
+  async definirCleSauvegarde(id: string, valeurJson: string): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO cles_sauvegarde (id, valeur, updated_at) VALUES ($1, $2, $3)
+       ON CONFLICT (id) DO UPDATE SET valeur = excluded.valeur, updated_at = excluded.updated_at`,
+      [id, valeurJson, new Date().toISOString()]
+    );
+  }
+
+  async getCleSauvegarde(id: string): Promise<string | null> {
+    const res = await this.pool.query(`SELECT valeur FROM cles_sauvegarde WHERE id = $1`, [id]);
+    return (res.rows[0] as { valeur: string } | undefined)?.valeur ?? null;
+  }
+
+  async listerClesSauvegarde(prefixeId: string): Promise<{ id: string; valeurJson: string }[]> {
+    const res = await this.pool.query(`SELECT id, valeur FROM cles_sauvegarde WHERE left(id, $2) = $1`, [prefixeId, prefixeId.length]);
+    return (res.rows as { id: string; valeur: string }[]).map((r) => ({ id: r.id, valeurJson: r.valeur }));
   }
 
   async appliquerOperationCompte(payload: CompteCataloguePayload): Promise<{ applique: boolean }> {

@@ -1,6 +1,7 @@
 import type { Route } from "../../../../core/types.js";
 import { ValidationError } from "../../../../core/errors.js";
-import { definirRecuperation } from "../../../../core/recuperationInstallationStore.js";
+import { createHash } from "node:crypto";
+import { definirRecuperation, definirPaireClesSauvegarde, definirPosteCleUnique } from "../../../../core/recuperationInstallationStore.js";
 
 /**
  * POST /v1/app/installation/definir-recuperation — appelé par l'app
@@ -41,6 +42,21 @@ export const definirRecuperationRoute: Route = {
     const cleChiffreeSauvegardeJson = body.cleChiffreeSauvegarde !== undefined ? JSON.stringify(body.cleChiffreeSauvegarde) : null;
     const cleChiffreeCloudBackupJson = body.cleChiffreeCloudBackup !== undefined ? JSON.stringify(body.cleChiffreeCloudBackup) : null;
     await definirRecuperation(body.motDePasse, cleChiffreeSauvegardeJson, cleChiffreeCloudBackupJson);
+    // 0.12.9 — la clé unique ci-dessus est celle du poste appelant (voir
+    // b2Presigner.genererUrlsDerniereSauvegarde), et la paire de clés de
+    // sauvegarde éventuellement fournie remplace la précédente.
+    if (req.auth?.sub && cleChiffreeSauvegardeJson !== null) await definirPosteCleUnique(req.auth.sub);
+    const paire = (body as { paireClesSauvegarde?: unknown }).paireClesSauvegarde as { publique?: unknown; priveeChiffree?: unknown } | undefined;
+    if (paire !== undefined) {
+      if (!paire || typeof paire.publique !== "string" || !paire.publique.includes("PUBLIC KEY") || typeof paire.priveeChiffree !== "object" || paire.priveeChiffree === null) {
+        throw new ValidationError("paireClesSauvegarde invalide.");
+      }
+      await definirPaireClesSauvegarde({
+        publique: paire.publique,
+        priveeChiffree: paire.priveeChiffree,
+        empreinte: createHash("sha256").update(paire.publique).digest("hex"),
+      });
+    }
     return { status: 200, body: { success: true } };
   },
 };

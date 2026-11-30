@@ -60,10 +60,20 @@ function calculerSha256(donnees: Buffer): string {
 }
 
 export class CloudBackupService {
-  constructor(private readonly provider: CloudBackupProvider) {}
+  /**
+   * `prefixe` (0.12.9, incident du 2026-11-30) : dossier de CE poste,
+   * `backups/<posteId>/` (voir cleSauvegardePoste.ts) — envoi, inventaire,
+   * vérification et purge restent DANS ce dossier : un poste ne voit ni ne
+   * supprime jamais les sauvegardes d'un autre. `backups/` = ancienne
+   * disposition (poste non synchronisé, tests).
+   */
+  constructor(
+    private readonly provider: CloudBackupProvider,
+    private readonly prefixe: string = "backups/"
+  ) {}
 
   private clePourNom(nomBackup: string, fichier: string): string {
-    return `backups/${nomBackup}/${fichier}`;
+    return `${this.prefixe}${nomBackup}/${fichier}`;
   }
 
   /**
@@ -104,7 +114,7 @@ export class CloudBackupService {
         return { success: false, message: `Upload terminé mais vérification post-envoi échouée : ${verification.message}` };
       }
 
-      return { success: true, cle: `backups/${nomBackup}/` };
+      return { success: true, cle: `${this.prefixe}${nomBackup}/` };
     } catch (err) {
       return { success: false, message: `Échec de l'envoi vers le cloud : ${err instanceof Error ? err.message : String(err)}` };
     }
@@ -166,7 +176,7 @@ export class CloudBackupService {
       writeFileSync(join(dossierDestination, "database.sqlite"), donneesBase);
       writeFileSync(join(dossierDestination, "metadata.json"), donneesMetadata);
 
-      return { success: true, cle: `backups/${nomBackup}/` };
+      return { success: true, cle: `${this.prefixe}${nomBackup}/` };
     } catch (err) {
       return { success: false, message: `Échec de la restauration depuis le cloud : ${err instanceof Error ? err.message : String(err)}` };
     }
@@ -174,10 +184,10 @@ export class CloudBackupService {
 
   /** Liste les noms de backups disponibles côté cloud (préfixes distincts sous "backups/"). */
   async listerSauvegardesCloud(): Promise<string[]> {
-    const objets = await this.provider.list("backups/");
+    const objets = await this.provider.list(this.prefixe);
     const noms = new Set<string>();
     for (const o of objets) {
-      const partie = o.cle.replace(/^backups\//, "").split("/")[0];
+      const partie = o.cle.slice(this.prefixe.length).split("/")[0];
       if (partie) noms.add(partie);
     }
     return Array.from(noms);
@@ -199,10 +209,10 @@ export class CloudBackupService {
    * nécessite une revue manuelle, jamais une décision automatique.
    */
   async listerSauvegardesCloudDetaillees(): Promise<EntreeSauvegardeCloud[]> {
-    const objets = await this.provider.list("backups/");
+    const objets = await this.provider.list(this.prefixe);
     const taillesParNom = new Map<string, number>();
     for (const o of objets) {
-      const nom = o.cle.replace(/^backups\//, "").split("/")[0];
+      const nom = o.cle.slice(this.prefixe.length).split("/")[0];
       if (!nom) continue;
       taillesParNom.set(nom, (taillesParNom.get(nom) ?? 0) + o.taille);
     }

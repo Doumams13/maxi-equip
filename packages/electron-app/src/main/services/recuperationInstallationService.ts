@@ -1,6 +1,7 @@
 import { getConfigurationSync, getConfigurationCloudBackup } from "./syncConfig.js";
 import { getEncryptionKey } from "../db/index.js";
-import { protegerCleParMotDePasse } from "./backupCrypto.js";
+import { protegerCleParMotDePasse, genererPaireClesSauvegarde, type PaireClesSauvegardeProtegee } from "./backupCrypto.js";
+import { pousserClePosteSauvegarde } from "./cleSauvegardePoste.js";
 
 /**
  * `protegerCleParMotDePasse` attend une chaîne HEX (pensé pour la clé
@@ -33,7 +34,17 @@ function objetVersHex(valeur: unknown): string {
  * journal `operations_synchronisees` est permanent/exporté vers B2 —
  * voir commentaire de core/recuperationInstallationStore.ts côté API).
  */
-export async function pousserMotDePasseRecuperation(motDePasse: string): Promise<{ success: boolean; message?: string }> {
+export async function pousserMotDePasseRecuperation(
+  motDePasse: string,
+  /**
+   * 0.12.9 — paire de clés de sauvegarde à (re)déposer. Par défaut une
+   * NOUVELLE paire (changement du mot de passe Administrateur : l'ancienne
+   * clé privée est protégée par l'ancien mot de passe, inconnu ici ; les
+   * autres postes redéposent leur clé à leur prochaine sauvegarde). Après
+   * une récupération, la paire existante est réutilisée telle quelle.
+   */
+  paire: PaireClesSauvegardeProtegee = genererPaireClesSauvegarde(motDePasse)
+): Promise<{ success: boolean; message?: string }> {
   const { apiUrl, jwt } = getConfigurationSync();
   if (!jwt) {
     return { success: false, message: "Synchronisation non configurée — mot de passe de récupération non mis à jour côté serveur." };
@@ -60,11 +71,13 @@ export async function pousserMotDePasseRecuperation(motDePasse: string): Promise
     const reponse = await fetch(`${apiUrl}/v1/app/installation/definir-recuperation`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-      body: JSON.stringify({ motDePasse, cleChiffreeSauvegarde, cleChiffreeCloudBackup }),
+      body: JSON.stringify({ motDePasse, cleChiffreeSauvegarde, cleChiffreeCloudBackup, paireClesSauvegarde: paire }),
     });
     if (!reponse.ok) {
       return { success: false, message: `Le serveur a refusé la mise à jour (HTTP ${reponse.status}).` };
     }
+    // La clé de CE poste, chiffrée avec la (nouvelle) clé publique.
+    await pousserClePosteSauvegarde();
     return { success: true };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erreur réseau inconnue.";

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync, generateKeyPairSync, publicEncrypt, privateDecrypt, createHash, constants } from "node:crypto";
 
 /**
  * Protection d'une clé de sauvegarde par mot de passe — correction
@@ -70,4 +70,41 @@ export function validerMotDePasse(motDePasse: string, confirmation: string): { v
   if (motDePasse.length < LONGUEUR_MIN_MOT_DE_PASSE) return { valide: false, message: `Le mot de passe doit contenir au moins ${LONGUEUR_MIN_MOT_DE_PASSE} caractères.` };
   if (motDePasse !== confirmation) return { valide: false, message: "Les deux mots de passe ne correspondent pas." };
   return { valide: true };
+}
+
+/**
+ * Clés de sauvegarde par poste (0.12.9, incident du 2026-11-30) — paire
+ * RSA-OAEP (SHA-256) de l'installation : la clé publique permet à CHAQUE
+ * poste de déposer sa propre clé SQLCipher sur le serveur sans connaître
+ * le mot de passe Administrateur ; la clé privée, chiffrée avec ce mot de
+ * passe (protegerCleParMotDePasse, inchangé), est la seule à pouvoir la
+ * relire lors d'une récupération. Primitives natives `node:crypto` uniquement.
+ */
+export interface PaireClesSauvegardeProtegee {
+  publique: string; // PEM SPKI
+  priveeChiffree: CleProtegeeParMotDePasse; // PEM PKCS#8 (en hex) protégé par le mot de passe
+}
+
+export function genererPaireClesSauvegarde(motDePasse: string): PaireClesSauvegardeProtegee {
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 3072,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+  return { publique: publicKey, priveeChiffree: protegerCleParMotDePasse(Buffer.from(privateKey, "utf-8").toString("hex"), motDePasse) };
+}
+
+export function empreinteClePublique(publique: string): string {
+  return createHash("sha256").update(publique).digest("hex");
+}
+
+/** Chiffre une clé SQLCipher (hex) avec la clé publique de l'installation — résultat base64. */
+export function chiffrerClePoste(cleHex: string, publique: string): string {
+  return publicEncrypt({ key: publique, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(cleHex, "utf-8")).toString("base64");
+}
+
+/** Inverse de chiffrerClePoste — lève une exception si le mot de passe ou la clé ne correspondent pas. */
+export function dechiffrerClePoste(cleChiffreeBase64: string, priveeChiffree: CleProtegeeParMotDePasse, motDePasse: string): string {
+  const privee = Buffer.from(recupererCleAvecMotDePasse(priveeChiffree, motDePasse), "hex").toString("utf-8");
+  return privateDecrypt({ key: privee, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(cleChiffreeBase64, "base64")).toString("utf-8");
 }

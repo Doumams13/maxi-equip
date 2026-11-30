@@ -1,6 +1,6 @@
 import type { Route } from "../../../../core/types.js";
 import { ValidationError, UnauthorizedError, NotFoundError, TooManyRequestsError, ForbiddenError } from "../../../../core/errors.js";
-import { verifierRecuperation, getCleChiffreeSauvegarde, getCleChiffreeCloudBackup } from "../../../../core/recuperationInstallationStore.js";
+import { verifierRecuperation, getCleChiffreeSauvegarde, getCleChiffreeCloudBackup, getPosteCleUnique } from "../../../../core/recuperationInstallationStore.js";
 import { emettreJetonApplication } from "../../../../core/emissionJetonApplication.js";
 import { getJwtSecret, getB2RecuperationConfig } from "../../../../core/config.js";
 import { genererUrlsDerniereSauvegarde } from "../../../../core/b2Presigner.js";
@@ -97,7 +97,7 @@ export const verifierRecuperationRoute: Route = {
     const jwt = emettreJetonApplication(resultatPoste.poste.id, getJwtSecret(), DUREE_JETON_RECUPERATION_SECONDES);
 
     const configB2 = getB2RecuperationConfig();
-    const downloadUrls = configB2 ? await genererUrlsDerniereSauvegarde(configB2) : null;
+    const downloadUrls = configB2 ? await genererUrlsDerniereSauvegarde(configB2, await getPosteCleUnique()) : null;
 
     // Sûr de renvoyer ce blob maintenant : l'appelant vient de prouver
     // qu'il connaît le mot de passe (seule clé de déchiffrement possible

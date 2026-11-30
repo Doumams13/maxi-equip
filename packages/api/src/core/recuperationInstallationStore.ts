@@ -52,3 +52,50 @@ export function getCleChiffreeSauvegarde(): Promise<string | null> {
 export function getCleChiffreeCloudBackup(): Promise<string | null> {
   return getStorage().getRecuperationCleChiffreeCloudBackup();
 }
+
+/**
+ * 0.12.9 (incident du 2026-11-30) — une clé par poste. Paire RSA générée
+ * par l'application à chaque (re)définition du mot de passe Administrateur :
+ * clé publique en clair (chaque poste s'en sert pour chiffrer SA clé
+ * SQLCipher), clé privée chiffrée avec ce mot de passe (seul un détenteur
+ * du mot de passe peut relire une clé de poste). Le serveur ne peut
+ * déchiffrer ni la clé privée ni aucune clé de poste.
+ */
+export interface PaireClesSauvegarde {
+  publique: string; // PEM SPKI
+  priveeChiffree: unknown; // CleProtegeeParMotDePasse (côté app), opaque ici
+  empreinte: string; // sha256 hex de `publique`
+}
+
+export async function definirPaireClesSauvegarde(paire: PaireClesSauvegarde): Promise<void> {
+  await getStorage().definirCleSauvegarde("paire", JSON.stringify(paire));
+}
+
+export async function getPaireClesSauvegarde(): Promise<PaireClesSauvegarde | null> {
+  const json = await getStorage().getCleSauvegarde("paire");
+  return json ? (JSON.parse(json) as PaireClesSauvegarde) : null;
+}
+
+/** Poste dont la clé "unique" (cle_chiffree_sauvegarde, mécanisme ≤ 0.12.8) est actuellement enregistrée. */
+export async function definirPosteCleUnique(posteId: string): Promise<void> {
+  await getStorage().definirCleSauvegarde("poste-cle-unique", JSON.stringify(posteId));
+}
+
+export async function getPosteCleUnique(): Promise<string | null> {
+  const json = await getStorage().getCleSauvegarde("poste-cle-unique");
+  return json ? (JSON.parse(json) as string) : null;
+}
+
+export interface ClePoste {
+  cleChiffree: string; // base64, RSA-OAEP(SHA-256) de la clé SQLCipher hex
+  empreinte: string; // empreinte de la clé publique utilisée
+}
+
+export async function definirClePoste(posteId: string, cle: ClePoste): Promise<void> {
+  await getStorage().definirCleSauvegarde(`poste:${posteId}`, JSON.stringify(cle));
+}
+
+export async function listerClesPostes(): Promise<Map<string, ClePoste>> {
+  const lignes = await getStorage().listerClesSauvegarde("poste:");
+  return new Map(lignes.map((l) => [l.id.slice("poste:".length), JSON.parse(l.valeurJson) as ClePoste]));
+}

@@ -4,7 +4,8 @@ import { join, dirname } from "node:path";
 import { app } from "electron";
 import type { BackupRestoreService, ResultatRestauration } from "./backupRestoreService.js";
 import { getConfigurationSync, definirConfigurationSyncLocale, type ConfigurationCloudBackup } from "./syncConfig.js";
-import { recupererCleAvecMotDePasse, type CleProtegeeParMotDePasse } from "./backupCrypto.js";
+import { recupererCleAvecMotDePasse, dechiffrerClePoste, type CleProtegeeParMotDePasse } from "./backupCrypto.js";
+import { pousserMotDePasseRecuperation } from "./recuperationInstallationService.js";
 
 /** Symétrique de objetVersHex() côté recuperationInstallationService.ts. */
 function hexVersObjet<T>(hex: string): T {
@@ -192,7 +193,167 @@ export async function telechargerSauvegardeAvecProgression(
   return { database, metadata, checksum, depuisCache: false };
 }
 
+/** Réponse de POST /v1/public/installation/lister-sauvegardes (serveur ≥ 0.12.9). */
+interface ReponseListeSauvegardes {
+  configuree: boolean;
+  candidats?: {
+    nom: string;
+    posteId: string | null;
+    date: string;
+    urls: { database: string; metadata: string; checksum: string };
+    clePosteChiffree: string | null;
+  }[];
+  clePriveeChiffree?: CleProtegeeParMotDePasse | null;
+  clePublique?: string | null;
+  cleChiffreeSauvegarde?: CleProtegeeParMotDePasse | null;
+  cleChiffreeCloudBackup?: CleProtegeeParMotDePasse | null;
+}
+
+const MESSAGE_AUCUNE_SAUVEGARDE =
+  "Mot de passe reconnu, mais aucune sauvegarde n'est disponible sur le serveur pour synchroniser ce poste. Si une autre installation existe déjà ailleurs, réessayez plus tard une fois qu'une sauvegarde aura été produite — sinon, vous pouvez configurer ce poste comme une toute nouvelle installation (non synchronisée).";
+
+/**
+ * Récupération d'installation (0.12.9, incident du 2026-11-30) — en deux
+ * temps, voir recuperation-v2.ts côté API :
+ *  1. liste des sauvegardes candidates (tous postes, la plus récente
+ *     d'abord), AUCUNE place de poste réservée ;
+ *  2. chaque candidate est téléchargée, vérifiée (SHA-256) et ouverte en
+ *     lecture seule avec la clé de SON poste (ou, à défaut, l'ancienne clé
+ *     unique) ; la première qui s'ouvre est retenue ;
+ *  3. seulement alors : réservation de la place de poste (jeton), puis
+ *     restauration réelle ;
+ *  4. enfin, la clé de ce poste restauré (nouvelle clé locale après
+ *     restauration) est redéposée sur le serveur — sans quoi la prochaine
+ *     récupération échouerait (incident du 2026-11-30).
+ * Serveur plus ancien (route inconnue, 404) : ancien mécanisme inchangé.
+ */
 export async function verifierEtRestaurerInstallation(
+  motDePasse: string,
+  restoreService: BackupRestoreService,
+  onProgress?: (etape: EtapeProgressionRecuperation, detail?: DetailProgressionTelechargement) => void
+): Promise<ResultatRecuperationInstallation> {
+  const { apiUrl } = getConfigurationSync();
+  onProgress?.("verification");
+  let reponseHttp: Response;
+  try {
+    reponseHttp = await fetch(`${apiUrl}/v1/public/installation/lister-sauvegardes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ motDePasse }),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Erreur réseau inconnue.";
+    return { success: false, etape: "erreur_reseau", message: `Impossible de contacter le serveur : ${message}` };
+  }
+  if (reponseHttp.status === 404) return verifierEtRestaurerInstallationAncienServeur(motDePasse, restoreService, onProgress);
+  if (reponseHttp.status === 401) return { success: false, etape: "mot_de_passe_incorrect", message: "Mot de passe incorrect." };
+  if (reponseHttp.status === 429) return { success: false, etape: "trop_de_tentatives", message: "Trop de tentatives — réessayez plus tard." };
+  if (!reponseHttp.ok) return { success: false, message: `Le serveur a refusé la demande (HTTP ${reponseHttp.status}).` };
+
+  const corps = (await reponseHttp.json()) as ReponseListeSauvegardes;
+  if (!corps.configuree) {
+    return { success: false, etape: "aucune_recuperation_configuree", message: "Aucune récupération n'est configurée sur le serveur." };
+  }
+  const candidats = corps.candidats ?? [];
+  if (candidats.length === 0) return { success: false, etape: "aucune_sauvegarde_disponible", message: MESSAGE_AUCUNE_SAUVEGARDE };
+
+  const dossierTemp = join(app.getPath("temp"), `maxiequip-restauration-${randomUUID()}`);
+  try {
+    mkdirSync(dossierTemp, { recursive: true });
+    const cheminBase = join(dossierTemp, "database.sqlite");
+    let retenue: { cle: string; metadata: { database: Record<string, unknown> } } | null = null;
+
+    for (const candidat of candidats) {
+      const clesPossibles: string[] = [];
+      if (candidat.clePosteChiffree && corps.clePriveeChiffree) {
+        try {
+          clesPossibles.push(dechiffrerClePoste(candidat.clePosteChiffree, corps.clePriveeChiffree, motDePasse));
+        } catch {
+          // Clé de poste illisible : on tente l'ancienne clé unique ci-dessous.
+        }
+      }
+      if (corps.cleChiffreeSauvegarde) {
+        try {
+          clesPossibles.push(recupererCleAvecMotDePasse(corps.cleChiffreeSauvegarde, motDePasse));
+        } catch {
+          // Ancienne clé unique illisible avec ce mot de passe.
+        }
+      }
+      if (clesPossibles.length === 0) continue;
+
+      let telecharge: Awaited<ReturnType<typeof telechargerSauvegardeAvecProgression>>;
+      try {
+        telecharge = await telechargerSauvegardeAvecProgression(candidat.urls, onProgress);
+      } catch {
+        continue;
+      }
+      const checksumAttendu = JSON.parse(telecharge.checksum.toString("utf-8")) as { sha256: string; tailleOctets: number };
+      if (calculerSha256(telecharge.database) !== checksumAttendu.sha256 || telecharge.database.length !== checksumAttendu.tailleOctets) continue;
+      writeFileSync(cheminBase, telecharge.database);
+      const cle = clesPossibles.find((k) => restoreService.cleOuvreSauvegarde(cheminBase, k));
+      if (!cle) continue;
+      retenue = { cle, metadata: JSON.parse(telecharge.metadata.toString("utf-8")) as { database: Record<string, unknown> } };
+      break;
+    }
+
+    if (!retenue) {
+      return {
+        success: false,
+        etape: "restauration",
+        message:
+          "Aucune des sauvegardes disponibles n'a pu être ouverte avec ce mot de passe. Aucune place de poste n'a été utilisée. Contactez votre administrateur.",
+      };
+    }
+
+    // Une sauvegarde s'ouvre : seulement maintenant, réservation de la place de poste.
+    let jwt: string;
+    try {
+      const repFinal = await fetch(`${apiUrl}/v1/public/installation/finaliser-recuperation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ motDePasse }),
+      });
+      if (repFinal.status === 403) {
+        const c = (await repFinal.json().catch(() => null)) as { error?: { message?: string } } | null;
+        return { success: false, message: c?.error?.message ?? "Le nombre maximal de postes annexes est atteint." };
+      }
+      if (repFinal.status === 429) return { success: false, etape: "trop_de_tentatives", message: "Trop de tentatives — réessayez plus tard." };
+      if (!repFinal.ok) return { success: false, message: `Le serveur a refusé la demande (HTTP ${repFinal.status}).` };
+      jwt = ((await repFinal.json()) as { jwt: string }).jwt;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Erreur réseau inconnue.";
+      return { success: false, etape: "erreur_reseau", message: `Impossible de contacter le serveur : ${message}` };
+    }
+
+    retenue.metadata.database["encryptionKeyHex"] = retenue.cle;
+    delete retenue.metadata.database["keyProtection"];
+    writeFileSync(join(dossierTemp, "metadata.json"), JSON.stringify(retenue.metadata));
+
+    onProgress?.("restauration");
+    const resultat: ResultatRestauration = await restoreService.executerRestauration(dossierTemp);
+    if (!resultat.success) return { success: false, etape: "restauration", message: resultat.message };
+
+    onProgress?.("finalisation");
+    definirConfigurationSyncLocale({ apiUrl, jwt, cloudBackup: dechiffrerCloudBackup(corps.cleChiffreeCloudBackup ?? null, motDePasse) });
+    // Clé de CE poste (nouvelle clé locale depuis la restauration) redéposée, paire existante conservée.
+    const paireExistante =
+      corps.clePublique && corps.clePriveeChiffree ? { publique: corps.clePublique, priveeChiffree: corps.clePriveeChiffree } : undefined;
+    await pousserMotDePasseRecuperation(motDePasse, paireExistante);
+    return { success: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Erreur inconnue.";
+    return { success: false, message: `Échec du téléchargement/restauration : ${message}` };
+  } finally {
+    try {
+      rmSync(dossierTemp, { recursive: true, force: true });
+    } catch {
+      // Nettoyage best-effort.
+    }
+  }
+}
+
+/** Mécanisme ≤ 0.12.8 (une seule clé, place de poste réservée d'emblée) — uniquement face à un serveur qui ne connaît pas encore lister-sauvegardes. */
+async function verifierEtRestaurerInstallationAncienServeur(
   motDePasse: string,
   restoreService: BackupRestoreService,
   onProgress?: (etape: EtapeProgressionRecuperation, detail?: DetailProgressionTelechargement) => void

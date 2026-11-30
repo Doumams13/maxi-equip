@@ -97,7 +97,7 @@ describe("Statut de facture entre deux postes, via le vrai serveur de synchronis
         const headers: Record<string, string> = {};
         new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
         const res = await router.dispatch({
-          method: init?.method ?? "GET",
+          method: (init?.method ?? "GET") as "GET" | "POST",
           path: u.pathname,
           headers,
           query: Object.fromEntries(u.searchParams),

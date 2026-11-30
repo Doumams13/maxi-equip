@@ -593,6 +593,17 @@ export interface ServerStorage {
   getRecuperationCleChiffree(): Promise<string | null>;
   getRecuperationCleChiffreeCloudBackup(): Promise<string | null>;
 
+  /**
+   * Clés de sauvegarde par poste (0.12.9, incident du 2026-11-30) — table
+   * clé/valeur `cles_sauvegarde` : "paire" = clé publique + clé privée
+   * protégée par le mot de passe Administrateur ; "poste:<id>" = clé
+   * SQLCipher de ce poste chiffrée avec la clé publique. Blobs OPAQUES :
+   * le serveur ne peut déchiffrer aucun d'eux.
+   */
+  definirCleSauvegarde(id: string, valeurJson: string): Promise<void>;
+  getCleSauvegarde(id: string): Promise<string | null>;
+  listerClesSauvegarde(prefixeId: string): Promise<{ id: string; valeurJson: string }[]>;
+
   /** Voir PosteRow — identité et autorisation des postes (système multiposte fiable, 2026-10-28). */
   getPoste(id: string): Promise<PosteRow | null>;
   listerPostes(): Promise<PosteRow[]>;

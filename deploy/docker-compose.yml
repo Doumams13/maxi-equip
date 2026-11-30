@@ -67,6 +67,9 @@ services:
       RECUPERATION_B2_ENDPOINT: ${RECUPERATION_B2_ENDPOINT}
       RECUPERATION_B2_KEY_ID: ${RECUPERATION_B2_KEY_ID}
       RECUPERATION_B2_APPLICATION_KEY: ${RECUPERATION_B2_APPLICATION_KEY}
+      # Optionnel (incident du 2026-11-30) : nom exact de la sauvegarde servie
+      # à la récupération, au lieu de la plus récente — voir core/b2Presigner.ts.
+      RECUPERATION_SAUVEGARDE_FORCEE: ${RECUPERATION_SAUVEGARDE_FORCEE:-}
     volumes:
       - maxiequip_images_data:/data/images
     ports:

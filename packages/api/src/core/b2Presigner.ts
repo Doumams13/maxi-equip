@@ -60,6 +60,19 @@ export async function genererUrlsDerniereSauvegarde(config: B2RecuperationConfig
   }
   if (!nomBackupRecent) return null;
 
+  // Incident du 2026-11-30 : tous les postes envoient leur sauvegarde dans
+  // le même préfixe, chacune chiffrée avec SA propre clé — "la plus récente"
+  // peut donc être celle d'un poste annexe, illisible avec la clé de
+  // récupération du Shop. Réglage d'exploitation TEMPORAIRE (en attendant
+  // un préfixe par poste) : nom exact de la sauvegarde à servir.
+  const forcee = process.env["RECUPERATION_SAUVEGARDE_FORCEE"]?.trim();
+  if (forcee) {
+    if (!objets.some((o) => o.Key === `${PREFIXE_SAUVEGARDES}${forcee}/database.sqlite`)) {
+      throw new Error(`RECUPERATION_SAUVEGARDE_FORCEE : sauvegarde introuvable (${forcee}).`);
+    }
+    nomBackupRecent = forcee;
+  }
+
   const genererUrl = (fichier: string) =>
     getSignedUrl(client, new GetObjectCommand({ Bucket: config.bucket, Key: `${PREFIXE_SAUVEGARDES}${nomBackupRecent}/${fichier}` }), {
       expiresIn: DUREE_URL_PRESIGNEE_SECONDES,

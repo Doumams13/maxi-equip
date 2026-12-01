@@ -254,6 +254,13 @@ describe("Pipeline catalogue — Electron → outbox → API → projection serv
     expect(JSON.stringify(produits[0])).not.toContain("Fournisseur X");
   });
 
+  it("2026-12-01 — modèle sans type (quincaillerie) : accepté, le motif tient lieu de type (avant : refusé, bloqué dans la boîte d'envoi du poste)", async () => {
+    const router = createRouter();
+    const res = await router.dispatch(req(push([{ entityType: "modele", entityId: MODELE_1, payload: { operation: "create", modeleId: MODELE_1, motif: "Ciment CPJ 45", type: "", updatedAt: "2026-01-01T00:00:00.000Z" } }])));
+    expect(res.status).toBe(200);
+    expect((await listerModelesActifs()).find((m) => m.id === MODELE_1)).toMatchObject({ motif: "Ciment CPJ 45", type: "Ciment CPJ 45" });
+  });
+
   it("Collision de slug : deux modèles avec le même motif reçoivent des slugs distincts et déterministes", async () => {
     const router = createRouter();
     const MODELE_2 = "66666666-6666-4666-8666-666666666666";

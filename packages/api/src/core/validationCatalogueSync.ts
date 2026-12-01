@@ -118,7 +118,10 @@ export function validerOperationModele(payload: unknown): ModeleCataloguePayload
     operation: operation(payload["operation"]),
     modeleId: uuid(payload["modeleId"], "modeleId"),
     motif: texte(payload["motif"], "motif"),
-    type: texte(payload["type"], "type"),
+    // 2026-12-01 (PC-Maintenancier) : un modèle sans type (quincaillerie, type
+    // facultatif dans l'app) était refusé et restait bloqué dans sa boîte
+    // d'envoi. Type vide : le motif en tient lieu, jamais un refus.
+    type: typeof payload["type"] === "string" && payload["type"].trim() ? texte(payload["type"], "type") : texte(payload["motif"], "motif"),
     ordreVitrine: nombreOuNull(payload["ordreVitrine"], "ordreVitrine"),
     // Phase 5 (référentiel commun) — nullable : un ancien poste pas
     // encore mis à jour, ou un modèle legacy jamais classé, n'envoie

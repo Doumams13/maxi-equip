@@ -42,7 +42,10 @@ export type TypeOperationSync =
   // livrée / réservation soldée). Événement immuable du journal comme
   // "vente"/"annulation" : un entityId (UUID) NEUF par changement, la
   // facture visée est dans le payload (factureId).
-  | "statut_facture";
+  | "statut_facture"
+  // 0.12.11 (2026-12-01) — détails internes d'une facture (répartition par
+  // dépôt, achats extérieurs) : jusqu'ici restés sur le poste de la vente.
+  | "details_facture";
 
 export interface OperationRecue {
   entityType: TypeOperationSync;
@@ -97,6 +100,16 @@ export interface ProduitCataloguePayload {
   hauteur: number | null;
   reference: string;
   prix: number;
+  /**
+   * 0.12.11 (audit du 2026-12-01) — jusqu'ici jamais transmis : les autres
+   * postes avaient toujours "carreaux par carton" vide (vente au m²
+   * bloquée). `undefined` = client plus ancien (ne l'envoie pas) : la
+   * valeur déjà connue du serveur est conservée. Le seuil d'alerte, lui,
+   * reste une donnée interne jamais transmise (décision existante, test M).
+   */
+  carreauxParCarton?: number | null;
+  /** 0.12.11 — rattrapage : ne fait QUE combler "carreaux par carton" encore vide côté serveur, ne touche à rien d'autre. */
+  completerSeulement?: boolean;
   /**
    * Phase 5 (référentiel commun) — `uniteVente`/`caracteristiques`
    * correspondent aux colonnes déjà présentes mais dormantes de
@@ -359,6 +372,8 @@ export interface ProduitRow {
   uniteVente: string | null;
   caracteristiques: string | null;
   marque: string | null;
+  // 0.12.11 — idem (jamais au site public).
+  carreauxParCarton: number | null;
 }
 
 export interface ImageRow {

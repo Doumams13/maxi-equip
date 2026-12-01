@@ -471,6 +471,17 @@ export class VenteService {
         mouvementIds,
         identiteSnapshot,
       });
+      // 0.12.11 — répartition par dépôt + achats extérieurs, pour le document
+      // interne des AUTRES postes (avant : restaient sur ce poste).
+      // Même forme que detailsInternesFacturePourSynchro (db/migrate.ts), construite
+      // depuis ce qui vient d'être enregistré dans cette même transaction.
+      const repartition = mouvementsAEnregistrer
+        .filter((m): m is typeof m & { emplacementId: string } => m.emplacementId !== null)
+        .map((m) => ({ produitId: m.produitId, emplacementId: m.emplacementId, quantite: m.quantite }));
+      const releve = lignesReleveInterne.map((l) => ({ motif: l.motif, taille: l.taille, quantite: l.quantite, fournisseur: l.fournisseur, prixAchat: l.prixAchat, prixVente: l.prixVente }));
+      if (repartition.length > 0 || releve.length > 0) {
+        this.boiteEnvoiRepository.creer("details_facture", randomUUID(), { factureId, repartition, releve });
+      }
 
       return { factureId, numero, total, remise: input.remise };
     });

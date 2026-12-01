@@ -150,8 +150,20 @@ export function validerOperationProduit(payload: unknown): ProduitCataloguePaylo
     uniteVente: uniteVenteOuNull(payload["uniteVente"], "uniteVente"),
     caracteristiques: texteOuNull(payload["caracteristiques"], "caracteristiques"),
     marque: texteOuNull(payload["marque"], "marque", 150),
+    // 0.12.11 — absents (client plus ancien) : undefined, jamais inventés.
+    carreauxParCarton: entierPositifOuNullOuAbsent(payload["carreauxParCarton"], "carreauxParCarton"),
+    completerSeulement: payload["completerSeulement"] === true,
     updatedAt: dateIso(payload["updatedAt"], "updatedAt"),
   };
+}
+
+function entierPositifOuNullOuAbsent(valeur: unknown, champ: string): number | null | undefined {
+  if (valeur === undefined) return undefined;
+  if (valeur === null) return null;
+  if (typeof valeur !== "number" || !Number.isInteger(valeur) || valeur < 0 || valeur > 1_000_000) {
+    throw new ValidationError(`Le champ '${champ}' doit être un entier positif ou null.`);
+  }
+  return valeur;
 }
 
 export function validerOperationPromotion(payload: unknown): PromotionCataloguePayload {

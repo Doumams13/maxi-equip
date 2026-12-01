@@ -1,5 +1,6 @@
 import type { Route } from "../../../../core/types.js";
 import { listerPostes } from "../../../../core/posteStore.js";
+import { lireSantesPostes } from "./sante.js";
 
 /**
  * GET /v1/app/postes/list — système multiposte fiable (2026-10-28).
@@ -16,7 +17,16 @@ export const postesListRoute: Route = {
   path: "/app/postes/list",
   trustLevel: "app",
   handler: async () => {
-    const postes = await listerPostes();
-    return { status: 200, body: { postes } };
+    const [postes, santes] = await Promise.all([listerPostes(), lireSantesPostes()]);
+    // 0.12.11 — état de synchronisation remonté par chaque poste ; son dernier rapport sert de "dernier contact".
+    return {
+      status: 200,
+      body: {
+        postes: postes.map((p) => {
+          const sante = santes.get(p.id) ?? null;
+          return { ...p, dernierContactLe: sante?.recuLe ?? p.dernierContactLe, sante };
+        }),
+      },
+    };
   },
 };

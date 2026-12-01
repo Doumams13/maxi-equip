@@ -102,6 +102,8 @@ describe("enqueueProduitSync", () => {
       uniteVente: null,
       caracteristiques: null,
       marque: null,
+      // 0.12.11 : carreaux par carton désormais transmis (vente au m² sur les autres postes).
+      carreauxParCarton: PRODUIT.carreauxParCarton ?? null,
       updatedAt: "2026-01-03T00:00:00.000Z",
     });
     const payloadEnvoye = boiteEnvoi.creer.mock.calls[0]![2] as Record<string, unknown>;

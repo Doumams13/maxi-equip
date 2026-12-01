@@ -322,6 +322,7 @@ export class PostgresServerStorage implements ServerStorage {
       ALTER TABLE catalogue_modeles ADD COLUMN IF NOT EXISTS sous_categorie_id TEXT;
       ALTER TABLE catalogue_modeles ADD COLUMN IF NOT EXISTS marque TEXT;
       ALTER TABLE catalogue_produits ADD COLUMN IF NOT EXISTS marque TEXT;
+      ALTER TABLE catalogue_produits ADD COLUMN IF NOT EXISTS carreaux_par_carton INTEGER;
     `);
   }
 
@@ -409,6 +410,10 @@ export class PostgresServerStorage implements ServerStorage {
   }
 
   async appliquerOperationProduit(payload: ProduitCataloguePayload): Promise<{ applique: boolean }> {
+    if (payload.completerSeulement) {
+      await this.completerCarreauxEtSeuil(payload, true);
+      return { applique: false };
+    }
     const deletedAt = payload.operation === "delete" ? payload.updatedAt : null;
 
     const res = await this.pool.query(
@@ -444,8 +449,29 @@ export class PostgresServerStorage implements ServerStorage {
         payload.updatedAt,
       ]
     );
+    await this.completerCarreauxEtSeuil(payload, false);
 
     return { applique: (res.rowCount ?? 0) > 0 };
+  }
+
+  /**
+   * 0.12.11 — carreaux par carton : une modification plus
+   * récente les remplace ; sinon ils ne font que COMBLER une valeur encore
+   * absente (rattrapage envoyé par chaque poste à la mise à jour, quel que
+   * soit l'ordre d'arrivée). `undefined` (client plus ancien) : rien ne change.
+   */
+  private async completerCarreauxEtSeuil(payload: ProduitCataloguePayload, seulementSiVide: boolean): Promise<void> {
+    for (const [colonne, valeur] of [
+      ["carreaux_par_carton", payload.carreauxParCarton],
+    ] as const) {
+      if (valeur === undefined || valeur === null) continue;
+      await this.pool.query(
+        seulementSiVide
+          ? `UPDATE catalogue_produits SET ${colonne} = $2 WHERE id = $1 AND ${colonne} IS NULL AND $3::text IS NOT NULL`
+          : `UPDATE catalogue_produits SET ${colonne} = $2 WHERE id = $1 AND (${colonne} IS NULL OR updated_at <= $3)`,
+        [payload.produitId, valeur, payload.updatedAt]
+      );
+    }
   }
 
   async appliquerOperationPromotion(payload: PromotionCataloguePayload): Promise<{ applique: boolean }> {
@@ -574,7 +600,8 @@ export class PostgresServerStorage implements ServerStorage {
 
   async listerProduitsActifs(): Promise<ProduitRow[]> {
     const res = await this.pool.query(
-      `SELECT id, modele_id as "modeleId", taille, taille_tri as "tailleTri", largeur, hauteur, reference, prix, unite_vente as "uniteVente", caracteristiques, marque
+      `SELECT id, modele_id as "modeleId", taille, taille_tri as "tailleTri", largeur, hauteur, reference, prix, unite_vente as "uniteVente", caracteristiques, marque,
+              carreaux_par_carton as "carreauxParCarton"
        FROM catalogue_produits WHERE deleted_at IS NULL ORDER BY taille_tri`
     );
     return res.rows as ProduitRow[];

@@ -26,6 +26,8 @@ export type TypeOperationBoiteEnvoi =
   | "vente"
   // 0.12.8 — changement de statut d'une facture (un entityId neuf par changement).
   | "statut_facture"
+  // 0.12.11 — détails internes d'une facture (répartition dépôts, achats extérieurs).
+  | "details_facture"
   | "annulation"
   | "entree"
   | "sortie"

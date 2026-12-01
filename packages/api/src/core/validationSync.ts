@@ -49,6 +49,8 @@ const TYPES_SUPPORTES: readonly TypeOperationSync[] = [
   "sous_categorie_champ",
   // 0.12.8 — voir serverStorage.ts (TypeOperationSync).
   "statut_facture",
+  // 0.12.11 — voir serverStorage.ts (TypeOperationSync).
+  "details_facture",
 ];
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

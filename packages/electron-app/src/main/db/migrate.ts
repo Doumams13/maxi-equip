@@ -184,6 +184,12 @@ export function runMigrations(db: Database.Database): RapportMigrations {
   ajouterColonnesDevisProformaSiAbsentes(db);
   // Synchronisation des statuts de facture (0.12.8, 2026-11-27)
   ajouterStatutModifieLeEtRattraperStatutsSiAbsent(db);
+  // Détails internes des factures entre postes (0.12.11, 2026-12-01)
+  creerDetailsFacturesRecusEtRattraperSiAbsent(db);
+  // Carreaux par carton / seuil d'alerte jamais synchronisés (0.12.11, audit du 2026-12-01)
+  rattraperCarreauxEtSeuilsUneFois(db);
+  // Ventes d'avant la Phase 3, jamais appliquées sur les postes installés de zéro (0.12.11)
+  reappliquerVentesAncienFormatUneFois(db);
   setSchemaVersion(db);
   return { idsModelesReclasses: [...idsCarreauxReclasses, ...idsDiversReclasses], idsSousCategoriesMarqueesCarreau };
 }
@@ -1639,4 +1645,151 @@ function ajouterStatutModifieLeEtRattraperStatutsSiAbsent(db: Database.Database)
     };
     inserer.run(randomUUID(), randomUUID(), JSON.stringify(payload), now, now);
   }
+}
+
+/**
+ * Détails internes des factures entre postes (0.12.11, 2026-12-01) — la
+ * répartition par dépôt (mouvements "sortie" de la vente) et les achats
+ * extérieurs (relevé interne) restaient sur le poste de la vente : sur les
+ * autres postes, le document interne était vide et son icône absente.
+ * `factures_details_recus` garde ce que les autres postes envoient
+ * (événement "details_facture") ; les données locales restent prioritaires.
+ *
+ * Rattrapage UNIQUE, à la création de la table : chaque poste renvoie les
+ * détails des factures qu'il possède localement (`rattrapage: true` : une
+ * facture inconnue du poste qui reçoit est simplement ignorée).
+ */
+function creerDetailsFacturesRecusEtRattraperSiAbsent(db: Database.Database): void {
+  const existe = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'factures_details_recus'").get();
+  if (existe) return;
+  db.exec(`CREATE TABLE factures_details_recus (
+    facture_id      TEXT PRIMARY KEY,
+    repartition_json TEXT NOT NULL,
+    releve_json      TEXT NOT NULL,
+    recu_le          TEXT NOT NULL
+  )`);
+  const boiteEnvoi = db.prepare("PRAGMA table_info(boite_envoi)").all() as { name: string }[];
+  const tables = new Set((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name));
+  if (boiteEnvoi.length === 0 || !tables.has("factures") || !tables.has("mouvements") || !tables.has("releves_internes_approvisionnement")) return;
+  const ids = db
+    .prepare(
+      `SELECT id FROM factures WHERE id IN (
+         SELECT facture_id FROM mouvements WHERE type = 'sortie' AND emplacement_id IS NOT NULL AND facture_id IS NOT NULL
+         UNION SELECT facture_id FROM releves_internes_approvisionnement WHERE facture_id IS NOT NULL)`
+    )
+    .all() as { id: string }[];
+  const now = new Date().toISOString();
+  const inserer = db.prepare(
+    `INSERT INTO boite_envoi (id, entity_type, entity_id, payload_json, status, attempts, next_attempt_at, last_error, created_at, updated_at)
+     VALUES (?, 'details_facture', ?, ?, 'pending', 0, NULL, NULL, ?, ?)`
+  );
+  for (const { id } of ids) {
+    inserer.run(randomUUID(), randomUUID(), JSON.stringify({ ...detailsInternesFacturePourSynchro(db, id), rattrapage: true }), now, now);
+  }
+}
+
+/** Détails internes LOCAUX d'une facture, sous la forme envoyée aux autres postes (voir FactureRepository.appliquerDetailsDepuisServeur). */
+export function detailsInternesFacturePourSynchro(
+  db: Database.Database,
+  factureId: string
+): {
+  factureId: string;
+  repartition: { produitId: string; emplacementId: string; quantite: number }[];
+  releve: { motif: string; taille: string; quantite: number; fournisseur: string | null; prixAchat: number | null; prixVente: number | null }[];
+} {
+  const repartition = db
+    .prepare(
+      "SELECT produit_id as produitId, emplacement_id as emplacementId, quantite FROM mouvements WHERE facture_id = ? AND type = 'sortie' AND emplacement_id IS NOT NULL"
+    )
+    .all(factureId) as { produitId: string; emplacementId: string; quantite: number }[];
+  const releve = db
+    .prepare(
+      `SELECT lri.motif, lri.taille, lri.quantite, lri.fournisseur, lri.prix_achat as prixAchat, lri.prix_vente as prixVente
+       FROM lignes_releve_interne lri JOIN releves_internes_approvisionnement r ON r.id = lri.releve_id
+       WHERE r.facture_id = ?`
+    )
+    .all(factureId) as { motif: string; taille: string; quantite: number; fournisseur: string | null; prixAchat: number | null; prixVente: number | null }[];
+  return { factureId, repartition, releve };
+}
+
+/** Rattrapages ponctuels déjà exécutés sur cette base (0.12.11) — chacun ne s'exécute qu'une fois. */
+function rattrapageDejaFait(db: Database.Database, nom: string): boolean {
+  db.exec("CREATE TABLE IF NOT EXISTS rattrapages_effectues (nom TEXT PRIMARY KEY, fait_le TEXT NOT NULL)");
+  if (db.prepare("SELECT 1 FROM rattrapages_effectues WHERE nom = ?").get(nom)) return true;
+  db.prepare("INSERT INTO rattrapages_effectues (nom, fait_le) VALUES (?, ?)").run(nom, new Date().toISOString());
+  return false;
+}
+
+/**
+ * 0.12.11 (audit du 2026-12-01) — "carreaux par carton" et "seuil d'alerte"
+ * n'étaient jamais transmis (vente au m² bloquée sur les autres postes).
+ * Une fois : chaque poste envoie les valeurs qu'il connaît, en mode
+ * `completerSeulement` — le serveur ne fait que combler une valeur encore
+ * vide, sans rien écraser d'autre. Les postes les reçoivent ensuite au
+ * rattrapage du catalogue.
+ */
+function rattraperCarreauxEtSeuilsUneFois(db: Database.Database): void {
+  const tables = new Set((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name));
+  if (!tables.has("produits") || !tables.has("boite_envoi")) return;
+  if (rattrapageDejaFait(db, "carreaux-seuils-0.12.11")) return;
+  const produits = db
+    .prepare(
+      `SELECT id, modele_id, taille, taille_tri, largeur, hauteur, reference, prix, unite_vente, caracteristiques, marque, carreaux_par_carton, seuil_alerte, updated_at
+       FROM produits WHERE modele_id IS NOT NULL AND deleted_at IS NULL AND carreaux_par_carton IS NOT NULL`
+    )
+    .all() as {
+    id: string;
+    modele_id: string;
+    taille: string;
+    taille_tri: number;
+    largeur: number | null;
+    hauteur: number | null;
+    reference: string;
+    prix: number;
+    unite_vente: string | null;
+    caracteristiques: string | null;
+    marque: string | null;
+    carreaux_par_carton: number | null;
+    seuil_alerte: number;
+    updated_at: string;
+  }[];
+  const now = new Date().toISOString();
+  const inserer = db.prepare(
+    `INSERT INTO boite_envoi (id, entity_type, entity_id, payload_json, status, attempts, next_attempt_at, last_error, created_at, updated_at)
+     VALUES (?, 'produit', ?, ?, 'pending', 0, NULL, NULL, ?, ?)`
+  );
+  for (const p of produits) {
+    const payload = {
+      operation: "update",
+      produitId: p.id,
+      modeleId: p.modele_id,
+      taille: p.taille,
+      tailleTri: p.taille_tri,
+      largeur: p.largeur,
+      hauteur: p.hauteur,
+      reference: p.reference,
+      prix: p.prix,
+      uniteVente: p.unite_vente,
+      caracteristiques: p.caracteristiques,
+      marque: p.marque,
+      carreauxParCarton: p.carreaux_par_carton,
+      completerSeulement: true,
+      updatedAt: p.updated_at,
+    };
+    inserer.run(randomUUID(), p.id, JSON.stringify(payload), now, now);
+  }
+}
+
+/**
+ * 0.12.11 (audit du 2026-12-01) — les ventes reçues dans l'ancien format
+ * (sans emplacement, du 30/09 au 28/10) étaient marquées "appliquées" sans
+ * rien créer. Une fois : remises en attente, pour que le balayage de
+ * rattrapage les applique enfin (voir SyncApplicationService.appliquerVente).
+ * Sans effet sur un poste qui possède déjà ces factures.
+ */
+function reappliquerVentesAncienFormatUneFois(db: Database.Database): void {
+  const tables = new Set((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name));
+  if (!tables.has("sync_recu")) return;
+  if (rattrapageDejaFait(db, "ventes-ancien-format-0.12.11")) return;
+  db.prepare("UPDATE sync_recu SET applique = 0 WHERE entity_type = 'vente' AND json_extract(payload_json, '$.emplacementId') IS NULL").run();
 }

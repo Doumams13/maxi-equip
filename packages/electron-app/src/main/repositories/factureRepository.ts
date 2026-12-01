@@ -65,6 +65,9 @@ function safeParseIdentiteSnapshot(json: string): IdentiteEntrepriseSnapshot | n
   }
 }
 
+/** Marque des articles archivés créés à la réception d'une facture (0.12.11) — voir creerDepuisServeur. */
+export const ARCHIVE_SYNCHRO = "archive-synchro";
+
 export class FactureRepository {
   constructor(private readonly db: Database.Database) {}
 
@@ -444,6 +447,21 @@ export class FactureRepository {
               unite_vente, caracteristiques)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
+        // 0.12.11 (2026-12-01, FAC-2026-0242 absente sur PC-Patron) : un article
+        // supprimé du catalogue AVANT l'installation de ce poste n'y existe pas
+        // — la facture était refusée indéfiniment. On crée un article ARCHIVÉ
+        // (jamais proposé à la vente) depuis l'instantané de la ligne ; si le
+        // vrai article arrive plus tard, il le remplace (voir ProduitRepository).
+        const produitConnu = this.db.prepare("SELECT 1 FROM produits WHERE id = ?");
+        const insererArchive = this.db.prepare(
+          `INSERT INTO produits (id, modele_id, motif, type, taille, taille_tri, reference, prix, seuil_alerte, unite_vente, caracteristiques, deleted_at, deleted_by, created_at, updated_at)
+           VALUES (?, NULL, ?, '', ?, 0, ?, ?, 0, ?, ?, ?, '${ARCHIVE_SYNCHRO}', '1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z')`
+        );
+        for (const ligne of facture.lignes) {
+          if (ligne.produitId && !produitConnu.get(ligne.produitId)) {
+            insererArchive.run(ligne.produitId, ligne.motif, ligne.taille, ligne.reference ?? "", ligne.prixUnitaire, ligne.uniteVente ?? null, ligne.caracteristiques ?? null, facture.date);
+          }
+        }
         for (const ligne of facture.lignes) {
           insertLigne.run(
             randomUUID(), facture.id, ligne.produitId, ligne.motif, ligne.reference, ligne.taille, ligne.quantite, ligne.prixUnitaire,
@@ -776,6 +794,18 @@ export class FactureRepository {
       );
     }
 
+    // 0.12.11 — détails reçus d'un autre poste : même icône que pour une vente faite ici.
+    if (factures.length > 0) {
+      const placeholders = factures.map(() => "?").join(",");
+      const recus = this.db
+        .prepare(`SELECT facture_id as factureId, repartition_json, releve_json FROM factures_details_recus WHERE facture_id IN (${placeholders})`)
+        .all(...factures.map((f) => f.id)) as { factureId: string; repartition_json: string; releve_json: string }[];
+      for (const r of recus) {
+        if (r.releve_json !== "[]") facturesAvecReleve.add(r.factureId);
+        if (r.repartition_json !== "[]") facturesAvecMouvementDepot.add(r.factureId);
+      }
+    }
+
     return {
       resultats: factures.map((f) => ({
         ...f,
@@ -840,6 +870,10 @@ export class FactureRepository {
          WHERE r.facture_id = ?`
       )
       .all(factureId) as { motif: string; taille: string; quantite: number; fournisseur: string; prixAchat: number }[];
+    // 0.12.11 — facture d'un autre poste : relevé reçu (le local reste prioritaire).
+    if (releve.length === 0) {
+      for (const r of this.detailsRecus(factureId)?.releve ?? []) releve.push({ ...r, fournisseur: r.fournisseur ?? "", prixAchat: r.prixAchat ?? 0 });
+    }
 
     return lignesFacture.map((lf) => {
       const externe = releve.find((r) => r.motif === lf.motif && r.taille === lf.taille);
@@ -871,7 +905,7 @@ export class FactureRepository {
   getRepartitionDepots(
     factureId: string
   ): { motif: string; taille: string; reference: string | null; emplacementId: string; emplacementNom: string; quantite: number }[] {
-    return this.db
+    const locale = this.db
       .prepare(
         `SELECT lf.motif, lf.taille, lf.reference, m.emplacement_id as emplacementId, e.nom as emplacementNom, m.quantite
          FROM mouvements m
@@ -881,6 +915,63 @@ export class FactureRepository {
          ORDER BY e.nom, lf.motif, lf.taille`
       )
       .all(factureId) as { motif: string; taille: string; reference: string | null; emplacementId: string; emplacementNom: string; quantite: number }[];
+    if (locale.length > 0) return locale;
+    // 0.12.11 — facture faite sur un autre poste : répartition reçue (données locales toujours prioritaires).
+    const recus = this.detailsRecus(factureId);
+    if (!recus) return [];
+    const lignes = this.getLignes(factureId);
+    const noms = new Map((this.db.prepare("SELECT id, nom FROM emplacements").all() as { id: string; nom: string }[]).map((e) => [e.id, e.nom]));
+    return recus.repartition
+      .map((r) => {
+        const lf = lignes.find((l) => l.produitId === r.produitId);
+        const nom = noms.get(r.emplacementId);
+        return lf && nom ? { motif: lf.motif, taille: lf.taille, reference: lf.reference ?? null, emplacementId: r.emplacementId, emplacementNom: nom, quantite: r.quantite } : null;
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null)
+      .sort((a, b) => a.emplacementNom.localeCompare(b.emplacementNom) || a.motif.localeCompare(b.motif) || a.taille.localeCompare(b.taille));
+  }
+
+  private detailsRecus(factureId: string): {
+    repartition: { produitId: string; emplacementId: string; quantite: number }[];
+    releve: { motif: string; taille: string; quantite: number; fournisseur: string | null; prixAchat: number | null }[];
+  } | null {
+    const ligne = this.db.prepare("SELECT repartition_json, releve_json FROM factures_details_recus WHERE facture_id = ?").get(factureId) as
+      | { repartition_json: string; releve_json: string }
+      | undefined;
+    return ligne ? { repartition: JSON.parse(ligne.repartition_json), releve: JSON.parse(ligne.releve_json) } : null;
+  }
+
+  /** 0.12.11 — point de vente local (les ventes d'avant la Phase 3 n'indiquaient pas d'emplacement). */
+  pointDeVenteParDefaut(): string | null {
+    const ligne = this.db.prepare("SELECT id FROM emplacements WHERE est_point_de_vente = 1 ORDER BY created_at LIMIT 1").get() as { id: string } | undefined;
+    return ligne?.id ?? null;
+  }
+
+  /** 0.12.11 — une AUTRE facture active porte déjà ce numéro (l'index unique refuserait l'insertion). */
+  numeroActifPorteParAutre(numero: string, factureId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM factures WHERE numero = ? AND id <> ? AND annulee_le IS NULL").get(numero, factureId);
+  }
+
+  /**
+   * 0.12.11 — détails internes reçus d'un autre poste. `false` = facture pas
+   * encore connue ici (sa "vente" arrive au cycle suivant) → retenté ; en
+   * rattrapage, une facture inconnue est ignorée (jamais retentée sans fin).
+   */
+  appliquerDetailsDepuisServeur(p: {
+    factureId: string;
+    repartition?: { produitId: string; emplacementId: string; quantite: number }[];
+    releve?: { motif: string; taille: string; quantite: number; fournisseur: string | null; prixAchat: number | null }[];
+    rattrapage?: boolean;
+  }): boolean {
+    if (!p?.factureId) return true;
+    if (!this.db.prepare("SELECT 1 FROM factures WHERE id = ?").get(p.factureId)) return p.rattrapage === true;
+    this.db
+      .prepare(
+        `INSERT INTO factures_details_recus (facture_id, repartition_json, releve_json, recu_le) VALUES (?, ?, ?, ?)
+         ON CONFLICT(facture_id) DO UPDATE SET repartition_json = excluded.repartition_json, releve_json = excluded.releve_json, recu_le = excluded.recu_le`
+      )
+      .run(p.factureId, JSON.stringify(p.repartition ?? []), JSON.stringify(p.releve ?? []), new Date().toISOString());
+    return true;
   }
 
   /**

@@ -3,6 +3,7 @@ import { Card, Button, useToast, defaultTokens } from "@maxi-equip/design-system
 import { Save, Plus, Trash2, Pencil, Archive, RotateCcw, Check, X, History, FolderOpen, Server } from "lucide-react";
 import type { Emplacement } from "@maxi-equip/shared-types";
 import { ConfirmationMotDePasse } from "../components/ConfirmationMotDePasse.js";
+import { BlocSanteSynchronisation } from "../components/SanteSynchronisation.js";
 
 const inputStyle: React.CSSProperties = {
   padding: "9px 12px",
@@ -657,6 +658,7 @@ export function ParametresScreen() {
       </Card>
 
       <BlocPostes />
+      <BlocSanteSynchronisation />
 
       {confirmationInitStock && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(20,35,20,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 250 }}>

@@ -45,8 +45,10 @@ export class SyncApplicationService {
   ) {}
 
   /** `true` = traitée avec succès (appliquée maintenant, ou déjà dans l'état visé) — `false` = pas encore possible, à retenter au prochain cycle. */
-  appliquer(entityType: "vente" | "annulation" | "entree" | "sortie" | "transfert" | "statut_facture", payload: unknown): boolean {
+  appliquer(entityType: "vente" | "annulation" | "entree" | "sortie" | "transfert" | "statut_facture" | "details_facture", payload: unknown): boolean {
     switch (entityType) {
+      case "details_facture":
+        return this.factureRepository.appliquerDetailsDepuisServeur(payload as Parameters<FactureRepository["appliquerDetailsDepuisServeur"]>[0]);
       case "vente":
         return this.appliquerVente(payload);
       case "statut_facture":
@@ -83,11 +85,29 @@ export class SyncApplicationService {
       /** Système multiposte fiable (2026-10-28) — tamponné par le serveur (voir routes/v1/app/sync/push.ts côté API), jamais déclaré par le client d'origine. */
       posteId?: string | null;
     };
-    // Payload antérieur à la Phase 3 (emplacementId absent) : jamais
-    // applicable, jamais bloquant non plus (évite une boucle de
-    // rattrapage infinie sur une opération qu'aucune future tentative
-    // ne pourra jamais résoudre).
-    if (!p.emplacementId) return true;
+    // Payload antérieur à la Phase 3 (emplacementId absent, ventes du
+    // 30/09 au 28/10) : jusqu'à la 0.12.11, jamais appliqué — un poste
+    // installé de zéro (PC-Patron) n'avait donc aucune de ces factures
+    // (audit du 2026-12-01). Toutes ces ventes ont été faites au point de
+    // vente : on le reprend, et les champs ajoutés depuis prennent leur
+    // valeur par défaut. Jamais de notification "Nouvelle vente" pour elles.
+    const ancienFormat = !p.emplacementId;
+    if (ancienFormat) {
+      // Payload incomplet (jamais rencontré en production) : no-op comme avant, jamais une boucle infinie.
+      if (!p.factureId || !p.numero || !p.date || !p.clientNom || !p.vendeurUtilisateurId || !Array.isArray(p.lignes) || typeof p.total !== "number") return true;
+      const pointDeVente = this.factureRepository.pointDeVenteParDefaut();
+      if (!pointDeVente) return true;
+      p.emplacementId = pointDeVente;
+      p.remise = p.remise ?? 0;
+      p.statutPaiement = p.statutPaiement ?? "payee";
+      p.montantPaye = p.montantPaye ?? p.total - p.remise;
+      p.vendeurNomManuel = p.vendeurNomManuel ?? null;
+      p.modeReglement = p.modeReglement ?? null;
+      p.identiteSnapshot = p.identiteSnapshot ?? null;
+    }
+    // Numéro déjà porté par une AUTRE facture active ici (doublons
+    // historiques d'octobre) : l'insérer échouerait indéfiniment — ignorée.
+    if (this.factureRepository.numeroActifPorteParAutre(p.numero, p.factureId)) return true;
 
     // Système multiposte fiable (2026-10-28) — connu AVANT l'upsert
     // idempotent ci-dessous (qui renvoie `true` aussi bien à la création
@@ -114,7 +134,7 @@ export class SyncApplicationService {
       identiteSnapshot: p.identiteSnapshot,
     });
 
-    if (applique && estNouvelle) this.notifierVente(p);
+    if (applique && estNouvelle && !ancienFormat) this.notifierVente(p);
     return applique;
   }
 

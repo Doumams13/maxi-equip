@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Card, Button, useToast, defaultTokens } from "@maxi-equip/design-system";
 import { Pencil, Ban, Power, Trash2, X } from "lucide-react";
+import { resumeSante } from "../components/SanteSynchronisation.js";
 
 interface PosteInfo {
   id: string;
@@ -9,6 +10,8 @@ interface PosteInfo {
   statut: "actif" | "bloque";
   enregistreLe: string;
   dernierContactLe: string | null;
+  /** 0.12.11 — dernier rapport de santé envoyé par ce poste (voir components/SanteSynchronisation.tsx). */
+  sante?: { version?: string; derniereSyncReussie?: string | null; enAttente?: number; enErreur?: number; refusees?: number; refuseesDetail?: { type: string; quoi: string; raison: string }[]; erreursEnvoi?: { type: string; quoi: string; erreur: string }[] } | null;
 }
 
 type ModalEtat =
@@ -294,6 +297,7 @@ export function PostesScreen() {
                 <th style={{ textAlign: "left", padding: "10px 12px", fontWeight: 700 }}>Statut</th>
                 <th style={{ textAlign: "left", padding: "10px 12px", fontWeight: 700 }}>Enregistré le</th>
                 <th style={{ textAlign: "left", padding: "10px 12px", fontWeight: 700 }}>Dernier contact</th>
+                <th style={{ textAlign: "left", padding: "10px 12px", fontWeight: 700 }}>Synchronisation</th>
                 <th style={{ textAlign: "right", padding: "10px 12px", fontWeight: 700 }}>Actions</th>
               </tr>
             </thead>
@@ -312,6 +316,19 @@ export function PostesScreen() {
                   </td>
                   <td style={{ padding: "12px 12px", color: defaultTokens.colors.textSoft }}>{formaterDate(p.enregistreLe)}</td>
                   <td style={{ padding: "12px 12px", color: defaultTokens.colors.textSoft }}>{formaterDate(p.dernierContactLe)}</td>
+                  <td
+                    style={{ padding: "12px 12px", fontWeight: 600, color: resumeSante(p.sante).couleur }}
+                    title={[
+                      p.sante?.version ? `Version ${p.sante.version}` : "",
+                      ...(p.sante?.erreursEnvoi ?? []).map((e) => `Non envoyé : ${e.type} ${e.quoi} — ${e.erreur}`),
+                      ...(p.sante?.refuseesDetail ?? []).map((r) => `Reçu, non enregistré : ${r.type} ${r.quoi} — ${r.raison}`),
+                    ]
+                      .filter(Boolean)
+                      .join("\n")}
+                  >
+                    {resumeSante(p.sante).texte}
+                    {p.sante?.version && <div style={{ fontSize: 11, fontWeight: 400, color: defaultTokens.colors.textFaint }}>v{p.sante.version}</div>}
+                  </td>
                   <td style={{ padding: "12px 12px", textAlign: "right" }}>
                     <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
                       <ActionButton label="Renommer" icon={<Pencil size={15} />} onClick={() => setModal({ mode: "renommer", poste: p })} />
@@ -335,7 +352,7 @@ export function PostesScreen() {
               ))}
               {postes.length === 0 && (
                 <tr>
-                  <td colSpan={6} style={{ padding: "32px 12px", textAlign: "center", color: defaultTokens.colors.textFaint, fontSize: 13 }}>
+                  <td colSpan={7} style={{ padding: "32px 12px", textAlign: "center", color: defaultTokens.colors.textFaint, fontSize: 13 }}>
                     Aucun poste enregistré.
                   </td>
                 </tr>

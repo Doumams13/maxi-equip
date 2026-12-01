@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, session, Menu } from "electron";
+import { app, BrowserWindow, dialog, session, Menu, ipcMain } from "electron";
+import { calculerSante, envoyerRapportSante, noterSynchronisationReussie } from "./services/santeSynchronisation.js";
 import { join } from "node:path";
 import { closeDatabase, openDatabase, getEncryptionKey, getDatabasePath } from "./db/index.js";
 import { runMigrations } from "./db/migrate.js";
@@ -467,6 +468,18 @@ app.whenReady().then(async () => {
         emplacementRepository,
       })
     );
+    // Santé de la synchronisation (0.12.11, audit du 2026-12-01) : date de la
+    // dernière synchronisation réussie + résumé envoyé au serveur (au plus
+    // toutes les 10 minutes) pour l'écran Postes de l'Administrateur.
+    let dernierRapportSante = 0;
+    syncService.definirSurSynchronisationReussie(() => {
+      noterSynchronisationReussie(db);
+      if (Date.now() - dernierRapportSante > 10 * 60 * 1000) {
+        dernierRapportSante = Date.now();
+        void envoyerRapportSante(calculerSante(db, app.getVersion()));
+      }
+    });
+    ipcMain.handle("sync:sante", () => (sessionManager.isAuthenticated() ? calculerSante(db, app.getVersion()) : null));
 
     bootstrapDefaultEmplacements(emplacementRepository);
 

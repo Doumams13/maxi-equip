@@ -266,6 +266,9 @@ export class ProduitRepository {
     uniteVente?: Produit["uniteVente"];
     caracteristiques?: string | null;
     marque?: string | null;
+    /** 0.12.11 — null/absent (serveur plus ancien, ou valeur encore inconnue du serveur) : la valeur locale est conservée. */
+    carreauxParCarton?: number | null;
+    seuilAlerte?: number | null;
   }): boolean {
     let motif: string;
     let type: string;
@@ -295,7 +298,12 @@ export class ProduitRepository {
       if (existe) {
         this.db
           .prepare(
-            `UPDATE produits SET modele_id = ?, motif = ?, type = ?, taille = ?, taille_tri = ?, largeur = ?, hauteur = ?, reference = ?, prix = ?, unite_vente = ?, caracteristiques = ?, marque = ?, updated_at = ?
+            `UPDATE produits SET modele_id = ?, motif = ?, type = ?, taille = ?, taille_tri = ?, largeur = ?, hauteur = ?, reference = ?, prix = ?, unite_vente = ?, caracteristiques = ?, marque = ?, updated_at = ?,
+               -- 0.12.11 : un article ARCHIVÉ à la réception d'une facture (voir FactureRepository.creerDepuisServeur) redevient actif quand le vrai arrive.
+               deleted_at = CASE WHEN deleted_by = 'archive-synchro' THEN NULL ELSE deleted_at END,
+               deleted_by = CASE WHEN deleted_by = 'archive-synchro' THEN NULL ELSE deleted_by END,
+               carreaux_par_carton = COALESCE(?, carreaux_par_carton),
+               seuil_alerte = COALESCE(?, seuil_alerte)
              WHERE id = ?`
           )
           .run(
@@ -312,6 +320,8 @@ export class ProduitRepository {
             caracteristiques,
             marque,
             now,
+            produit.carreauxParCarton ?? null,
+            produit.seuilAlerte ?? null,
             produit.id
           );
         return true;
@@ -319,7 +329,7 @@ export class ProduitRepository {
       this.db
         .prepare(
           `INSERT INTO produits (id, modele_id, motif, type, taille, taille_tri, largeur, hauteur, reference, prix, carreaux_par_carton, seuil_alerte, unite_vente, caracteristiques, marque, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           produit.id,
@@ -332,6 +342,8 @@ export class ProduitRepository {
           produit.hauteur,
           produit.reference,
           produit.prix,
+          produit.carreauxParCarton ?? null,
+          produit.seuilAlerte ?? 0,
           uniteVente,
           caracteristiques,
           marque,

@@ -15,6 +15,7 @@ import { definirRecuperationRoute } from "./routes/v1/app/installation/definir-r
 import { verifierRecuperationRoute } from "./routes/v1/public/installation/verifier-recuperation.js";
 import { listerSauvegardesRecuperationRoute, finaliserRecuperationRoute } from "./routes/v1/public/installation/recuperation-v2.js";
 import { clePubliqueSauvegardeRoute, clePosteSauvegardeRoute } from "./routes/v1/app/sauvegarde/cles.js";
+import { postesSanteRoute } from "./routes/v1/app/postes/sante.js";
 import { authLoginRoute } from "./routes/v1/app/auth/login.js";
 import { validerOperationStockRoute } from "./routes/v1/app/operations/valider.js";
 import { initialiserStockRoute } from "./routes/v1/app/operations/initialiser-stock.js";
@@ -51,6 +52,7 @@ export function createRouter(): Router {
   router.register(finaliserRecuperationRoute);
   router.register(clePubliqueSauvegardeRoute);
   router.register(clePosteSauvegardeRoute);
+  router.register(postesSanteRoute);
   router.register(authLoginRoute);
   router.register(validerOperationStockRoute);
   router.register(initialiserStockRoute);

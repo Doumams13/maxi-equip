@@ -556,6 +556,8 @@ const maxiEquipApi = {
   posteDefinirNom: (nom: string): Promise<import("../main/services/posteSyncService.js").ResultatAction> =>
     ipcRenderer.invoke("postes:definir-nom", nom),
   posteLister: (): Promise<import("../main/services/posteSyncService.js").ResultatLectureListe> => ipcRenderer.invoke("postes:lister"),
+  /** 0.12.11 — santé de la synchronisation de CE poste (voir main/services/santeSynchronisation.ts). */
+  syncSante: (): Promise<import("../main/services/santeSynchronisation.js").SanteSynchronisation | null> => ipcRenderer.invoke("sync:sante"),
   posteBloquer: (posteId: string): Promise<import("../main/services/posteSyncService.js").ResultatAction> =>
     ipcRenderer.invoke("postes:bloquer", posteId),
   posteReautoriser: (posteId: string): Promise<import("../main/services/posteSyncService.js").ResultatAction> =>

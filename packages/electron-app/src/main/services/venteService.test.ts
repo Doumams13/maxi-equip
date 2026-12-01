@@ -805,8 +805,12 @@ describe("§18-J — Offline-first (boîte d'envoi)", async () => {
       lignes: [{ produitId: "p1", quantite: 2, prixUnitaire: 15000, allocationsDepots: [{ emplacementId: "akebe", quantite: 2 }] }],
     });
 
-    expect(boiteEnvoiCree).toHaveLength(1);
+    // 0.12.11 : la vente, puis ses détails internes (répartition par dépôt) pour les autres postes.
+    expect(boiteEnvoiCree).toHaveLength(2);
     expect(boiteEnvoiCree[0]).toEqual(expect.arrayContaining(["vente"]));
+    expect(boiteEnvoiCree[1]).toEqual(
+      expect.arrayContaining(["details_facture", expect.objectContaining({ repartition: [{ produitId: "p1", emplacementId: "akebe", quantite: 2 }], releve: [] })])
+    );
   });
 
   it("ajoute une entrée 'annulation' dans la boîte d'envoi après chaque annulation réussie", async () => {

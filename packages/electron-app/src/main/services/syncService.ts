@@ -34,8 +34,8 @@ const DELAI_MAX_REQUETE_IMAGE_MS = 45_000;
  * "à chaud" (PULL) et le balayage de rattrapage ci-dessous.
  */
 const TAILLE_LOT_PUSH = 100;
-type TypeOperationMetier = "vente" | "annulation" | "entree" | "sortie" | "transfert" | "statut_facture";
-const ENTITY_TYPES_METIER: ReadonlySet<string> = new Set<TypeOperationMetier>(["vente", "annulation", "entree", "sortie", "transfert", "statut_facture"]);
+type TypeOperationMetier = "vente" | "annulation" | "entree" | "sortie" | "transfert" | "statut_facture" | "details_facture";
+const ENTITY_TYPES_METIER: ReadonlySet<string> = new Set<TypeOperationMetier>(["vente", "annulation", "entree", "sortie", "transfert", "statut_facture", "details_facture"]);
 
 export interface ResultatSynchronisation {
   success: boolean;
@@ -586,7 +586,7 @@ export class SyncService {
       // réussir maintenant.
       if (this.applicationOperationsMetier) {
         try {
-          const operations = this.syncRepository.listerNonAppliquees(["vente", "annulation", "entree", "sortie", "transfert", "statut_facture"]);
+          const operations = this.syncRepository.listerNonAppliquees(["vente", "annulation", "entree", "sortie", "transfert", "statut_facture", "details_facture"]);
           for (const operation of operations) {
             try {
               const traitee = this.applicationOperationsMetier.appliquer(operation.entityType as TypeOperationMetier, operation.payload);
@@ -602,10 +602,23 @@ export class SyncService {
         }
       }
 
+      // 0.12.11 — santé de la synchronisation (jamais bloquant).
+      try {
+        this.surSynchronisationReussie?.();
+      } catch {
+        // Ignoré volontairement.
+      }
       return { success: true, push: resultatPush.push, pull: resultatPull.pull };
     } finally {
       this.synchronisationEnCours = false;
     }
+  }
+
+  private surSynchronisationReussie?: () => void;
+
+  /** 0.12.11 — appelé après chaque synchronisation réussie (santé de la synchronisation, voir santeSynchronisation.ts). */
+  definirSurSynchronisationReussie(fn: () => void): void {
+    this.surSynchronisationReussie = fn;
   }
 
   /** Expose l'état du verrou pour l'IPC (Partie 3 : protection également côté interface, jamais seulement dans le moteur). */

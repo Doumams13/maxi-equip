@@ -71,13 +71,20 @@ describe("SyncApplicationService.appliquer (base réelle)", () => {
     expect(factureRepository.findById("f1")).toMatchObject({ numero: "FAC-2026-0001" });
   });
 
-  it("'vente' avec un payload antérieur à la Phase 3 (emplacementId absent) : traitée comme un succès no-op, jamais une boucle de rattrapage infinie", () => {
+  it("'vente' avec un payload antérieur à la Phase 3 (emplacementId absent) et INCOMPLET : traitée comme un succès no-op, jamais une boucle de rattrapage infinie", () => {
     const payload = { factureId: "f1", numero: "FAC-2026-0001", total: 10000, lignes: [] };
 
     const traitee = service.appliquer("vente", payload);
 
     expect(traitee).toBe(true);
     expect(factureRepository.findById("f1")).toBeNull();
+  });
+
+  it("'vente' avec un payload antérieur à la Phase 3 COMPLET (ventes du 30/09 au 28/10) : enregistrée au point de vente (0.12.11)", () => {
+    const payload = { factureId: "f1", numero: "FAC-2026-0001", date: "2026-10-01T00:00:00.000Z", clientNom: "Client", clientTelephone: null, clientAdresse: null, vendeurUtilisateurId: "u1", modeReglement: "Espèces", total: 10000, lignes: [], mouvementIds: [] };
+
+    expect(service.appliquer("vente", payload)).toBe(true);
+    expect(factureRepository.findById("f1")).toMatchObject({ emplacementId: "shop", statutPaiement: "payee", montantPaye: 10000, remise: 0 });
   });
 
   it("'annulation' : dé-structure le payload JSON et annule la facture déjà connue", () => {

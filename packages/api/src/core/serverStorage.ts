@@ -103,12 +103,14 @@ export interface ProduitCataloguePayload {
   /**
    * 0.12.11 (audit du 2026-12-01) — jusqu'ici jamais transmis : les autres
    * postes avaient toujours "carreaux par carton" vide (vente au m²
-   * bloquée). `undefined` = client plus ancien (ne l'envoie pas) : la
-   * valeur déjà connue du serveur est conservée. Le seuil d'alerte, lui,
-   * reste une donnée interne jamais transmise (décision existante, test M).
+   * bloquée), ni le seuil d'alerte (décision utilisateur du 2026-12-01 :
+   * tout doit être partagé entre postes — jamais exposé au site public, voir
+   * publicCatalog.ts). `undefined` = client plus ancien (ne les envoie pas) :
+   * la valeur déjà connue du serveur est conservée.
    */
   carreauxParCarton?: number | null;
-  /** 0.12.11 — rattrapage : ne fait QUE combler "carreaux par carton" encore vide côté serveur, ne touche à rien d'autre. */
+  seuilAlerte?: number | null;
+  /** 0.12.11 — rattrapage : ne fait QUE combler carreaux/seuil encore vides côté serveur, ne touche à rien d'autre. */
   completerSeulement?: boolean;
   /**
    * Phase 5 (référentiel commun) — `uniteVente`/`caracteristiques`
@@ -374,6 +376,7 @@ export interface ProduitRow {
   marque: string | null;
   // 0.12.11 — idem (jamais au site public).
   carreauxParCarton: number | null;
+  seuilAlerte: number | null;
 }
 
 export interface ImageRow {

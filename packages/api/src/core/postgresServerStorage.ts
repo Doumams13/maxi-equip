@@ -323,6 +323,7 @@ export class PostgresServerStorage implements ServerStorage {
       ALTER TABLE catalogue_modeles ADD COLUMN IF NOT EXISTS marque TEXT;
       ALTER TABLE catalogue_produits ADD COLUMN IF NOT EXISTS marque TEXT;
       ALTER TABLE catalogue_produits ADD COLUMN IF NOT EXISTS carreaux_par_carton INTEGER;
+      ALTER TABLE catalogue_produits ADD COLUMN IF NOT EXISTS seuil_alerte INTEGER;
     `);
   }
 
@@ -455,7 +456,7 @@ export class PostgresServerStorage implements ServerStorage {
   }
 
   /**
-   * 0.12.11 — carreaux par carton : une modification plus
+   * 0.12.11 — carreaux par carton / seuil d'alerte : une modification plus
    * récente les remplace ; sinon ils ne font que COMBLER une valeur encore
    * absente (rattrapage envoyé par chaque poste à la mise à jour, quel que
    * soit l'ordre d'arrivée). `undefined` (client plus ancien) : rien ne change.
@@ -463,6 +464,7 @@ export class PostgresServerStorage implements ServerStorage {
   private async completerCarreauxEtSeuil(payload: ProduitCataloguePayload, seulementSiVide: boolean): Promise<void> {
     for (const [colonne, valeur] of [
       ["carreaux_par_carton", payload.carreauxParCarton],
+      ["seuil_alerte", payload.seuilAlerte],
     ] as const) {
       if (valeur === undefined || valeur === null) continue;
       await this.pool.query(
@@ -601,7 +603,7 @@ export class PostgresServerStorage implements ServerStorage {
   async listerProduitsActifs(): Promise<ProduitRow[]> {
     const res = await this.pool.query(
       `SELECT id, modele_id as "modeleId", taille, taille_tri as "tailleTri", largeur, hauteur, reference, prix, unite_vente as "uniteVente", caracteristiques, marque,
-              carreaux_par_carton as "carreauxParCarton"
+              carreaux_par_carton as "carreauxParCarton", seuil_alerte as "seuilAlerte"
        FROM catalogue_produits WHERE deleted_at IS NULL ORDER BY taille_tri`
     );
     return res.rows as ProduitRow[];

@@ -292,6 +292,9 @@ export class SqliteServerStorage implements ServerStorage {
     if (!colonnesProduits.some((c) => c.name === "carreaux_par_carton")) {
       db.exec("ALTER TABLE catalogue_produits ADD COLUMN carreaux_par_carton INTEGER");
     }
+    if (!colonnesProduits.some((c) => c.name === "seuil_alerte")) {
+      db.exec("ALTER TABLE catalogue_produits ADD COLUMN seuil_alerte INTEGER");
+    }
   }
 
   async fermer(): Promise<void> {
@@ -540,6 +543,7 @@ export class SqliteServerStorage implements ServerStorage {
   private completerCarreauxEtSeuil(payload: ProduitCataloguePayload, seulementSiVide: boolean): void {
     for (const [colonne, valeur] of [
       ["carreaux_par_carton", payload.carreauxParCarton],
+      ["seuil_alerte", payload.seuilAlerte],
     ] as const) {
       if (valeur === undefined || valeur === null) continue;
       if (seulementSiVide) this.db.prepare(`UPDATE catalogue_produits SET ${colonne} = ? WHERE id = ? AND ${colonne} IS NULL`).run(valeur, payload.produitId);
@@ -550,7 +554,7 @@ export class SqliteServerStorage implements ServerStorage {
   async listerProduitsActifs(): Promise<ProduitRow[]> {
     return this.db
       .prepare(
-        "SELECT id, modele_id as modeleId, taille, taille_tri as tailleTri, largeur, hauteur, reference, prix, unite_vente as uniteVente, caracteristiques, marque, carreaux_par_carton as carreauxParCarton FROM catalogue_produits WHERE deleted_at IS NULL ORDER BY taille_tri"
+        "SELECT id, modele_id as modeleId, taille, taille_tri as tailleTri, largeur, hauteur, reference, prix, unite_vente as uniteVente, caracteristiques, marque, carreaux_par_carton as carreauxParCarton, seuil_alerte as seuilAlerte FROM catalogue_produits WHERE deleted_at IS NULL ORDER BY taille_tri"
       )
       .all() as ProduitRow[];
   }

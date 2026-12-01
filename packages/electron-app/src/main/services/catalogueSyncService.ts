@@ -30,8 +30,9 @@ export interface ProduitCatalogueCatchup {
   uniteVente?: "carton" | "piece" | "sac" | "metre" | "kg" | "litre" | null;
   caracteristiques?: string | null;
   marque?: string | null;
-  /** 0.12.11 — absent d'un serveur plus ancien : la valeur locale est alors conservée. */
+  /** 0.12.11 — absents d'un serveur plus ancien : la valeur locale est alors conservée. */
   carreauxParCarton?: number | null;
+  seuilAlerte?: number | null;
 }
 
 export type ResultatLectureCatalogue =

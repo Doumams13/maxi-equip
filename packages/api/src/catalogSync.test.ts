@@ -1,3 +1,4 @@
+import { construireModelesPublics } from "./core/publicCatalog.js";
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import { createRouter } from "./index.js";
 import type { ApiRequest } from "./core/types.js";
@@ -243,7 +244,10 @@ describe("Pipeline catalogue — Electron → outbox → API → projection serv
     expect(res.status).toBe(200);
     const produits = await listerProduitsActifs();
     expect(produits).toHaveLength(1);
-    expect(produits[0]).not.toHaveProperty("seuilAlerte");
+    // 0.12.11 (décision utilisateur du 2026-12-01) : le seuil d'alerte est partagé entre postes…
+    expect(produits[0]).toHaveProperty("seuilAlerte", 5);
+    // … mais n'apparaît jamais dans le catalogue PUBLIC (site).
+    expect(JSON.stringify(await construireModelesPublics())).not.toContain("seuil");
     expect(produits[0]).not.toHaveProperty("stock");
     expect(produits[0]).not.toHaveProperty("fournisseur");
     expect(produits[0]).not.toHaveProperty("prixAchat");

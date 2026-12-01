@@ -1902,9 +1902,10 @@ export function enqueueProduitSync(boiteEnvoiRepository: BoiteEnvoiRepository, p
     uniteVente: produit.uniteVente ?? null,
     caracteristiques: produit.caracteristiques ?? null,
     marque: produit.marque ?? null,
-    // 0.12.11 (audit du 2026-12-01) : jamais transmis jusqu'ici — vide sur les autres postes
-    // (vente au m² bloquée). Le seuil d'alerte reste une donnée interne, jamais envoyée.
+    // 0.12.11 (audit du 2026-12-01) : jamais transmis jusqu'ici — vides sur les autres postes
+    // (vente au m² bloquée). Tout est partagé entre postes (décision utilisateur) ; jamais publié sur le site.
     carreauxParCarton: produit.carreauxParCarton ?? null,
+    seuilAlerte: produit.seuilAlerte ?? 0,
     updatedAt: produit.updatedAt,
   });
 }

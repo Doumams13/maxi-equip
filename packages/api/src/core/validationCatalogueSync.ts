@@ -152,6 +152,7 @@ export function validerOperationProduit(payload: unknown): ProduitCataloguePaylo
     marque: texteOuNull(payload["marque"], "marque", 150),
     // 0.12.11 — absents (client plus ancien) : undefined, jamais inventés.
     carreauxParCarton: entierPositifOuNullOuAbsent(payload["carreauxParCarton"], "carreauxParCarton"),
+    seuilAlerte: entierPositifOuNullOuAbsent(payload["seuilAlerte"], "seuilAlerte"),
     completerSeulement: payload["completerSeulement"] === true,
     updatedAt: dateIso(payload["updatedAt"], "updatedAt"),
   };

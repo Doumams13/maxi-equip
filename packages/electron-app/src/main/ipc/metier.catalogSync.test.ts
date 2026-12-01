@@ -86,7 +86,7 @@ describe("enqueueModeleSync", () => {
 });
 
 describe("enqueueProduitSync", () => {
-  it("met en attente une opération 'produit' — jamais de seuilAlerte (donnée interne)", () => {
+  it("met en attente une opération 'produit' — carreaux par carton et seuil d'alerte compris (0.12.11 : tout est partagé entre postes)", () => {
     const boiteEnvoi = makeBoiteEnvoi();
     enqueueProduitSync(boiteEnvoi as never, PRODUIT, "update");
     expect(boiteEnvoi.creer).toHaveBeenCalledWith("produit", "produit-1", {
@@ -104,10 +104,9 @@ describe("enqueueProduitSync", () => {
       marque: null,
       // 0.12.11 : carreaux par carton désormais transmis (vente au m² sur les autres postes).
       carreauxParCarton: PRODUIT.carreauxParCarton ?? null,
+      seuilAlerte: PRODUIT.seuilAlerte,
       updatedAt: "2026-01-03T00:00:00.000Z",
     });
-    const payloadEnvoye = boiteEnvoi.creer.mock.calls[0]![2] as Record<string, unknown>;
-    expect(payloadEnvoye).not.toHaveProperty("seuilAlerte");
   });
 
   it("Phase 5 (référentiel commun), sous-phase 5.5 : transmet uniteVente, caracteristiques et marque quand ils sont renseignés sur le produit local — valeurs issues du repository, jamais inventées", () => {

@@ -136,7 +136,7 @@ describe("Audit du 2026-12-01 — corrections 0.12.11 (postes réels + vrai serv
     return p;
   }
 
-  it("carreaux par carton saisi sur le Shop arrive sur les autres postes (le seuil d'alerte reste interne) ; un poste plus ancien (sans ce champ) ne l'efface pas", async () => {
+  it("carreaux par carton et seuil d'alerte saisis sur le Shop arrivent sur les autres postes ; un poste plus ancien (sans ces champs) ne les efface pas", async () => {
     const shop = poste("poste-shop");
     const renams = poste("poste-renams");
     const modeleId = shop.modeles.create({ motif: "Marbre", type: "Sol" });
@@ -145,13 +145,13 @@ describe("Audit du 2026-12-01 — corrections 0.12.11 (postes réels + vrai serv
     enqueueProduitSync(shop.boite, shop.produits.findById(produitId)!, "create");
     await shop.synchroniser();
     await renams.synchroniser();
-    expect(renams.produits.findById(produitId)).toMatchObject({ carreauxParCarton: 4, seuilAlerte: 0 });
+    expect(renams.produits.findById(produitId)).toMatchObject({ carreauxParCarton: 4, seuilAlerte: 10 });
 
     // Un poste encore en 0.12.10 modifie le prix (payload sans carreaux/seuil) : ils restent connus.
     const ancienPayload = { operation: "update", produitId, modeleId, taille: "60 × 60 cm", tailleTri: 3600, largeur: null, hauteur: null, reference: "YMP66065C", prix: 9500, uniteVente: null, caracteristiques: null, marque: null, updatedAt: new Date(Date.now() + 1000).toISOString() };
     await router.dispatch({ method: "POST", path: "/v1/sync/push", headers: { authorization: `Bearer ${renams.jwt}` }, query: {}, body: { operations: [{ entityType: "produit", entityId: produitId, payload: ancienPayload }] } });
     await renams.synchroniser();
-    expect(renams.produits.findById(produitId)).toMatchObject({ prix: 9500, carreauxParCarton: 4 });
+    expect(renams.produits.findById(produitId)).toMatchObject({ prix: 9500, carreauxParCarton: 4, seuilAlerte: 10 });
   });
 
   it("rattrapage à la mise à jour : les valeurs déjà saisies sur le Shop (jamais envoyées) comblent le serveur, sans rien écraser d'autre", async () => {
@@ -163,7 +163,7 @@ describe("Audit du 2026-12-01 — corrections 0.12.11 (postes réels + vrai serv
     // Comme en 0.12.10 : l'article part sans ses carreaux/seuil.
     const p = shop.produits.findById(produitId)!;
     enqueueProduitSync(shop.boite, { ...p, carreauxParCarton: null, seuilAlerte: 0 }, "create");
-    shop.db.prepare("UPDATE boite_envoi SET payload_json = json_remove(payload_json, '$.carreauxParCarton') WHERE entity_type = 'produit'").run();
+    shop.db.prepare("UPDATE boite_envoi SET payload_json = json_remove(payload_json, '$.carreauxParCarton', '$.seuilAlerte') WHERE entity_type = 'produit'").run();
     await shop.synchroniser();
     await renams.synchroniser();
     expect(renams.produits.findById(produitId)?.carreauxParCarton).toBeNull();
@@ -181,7 +181,7 @@ describe("Audit du 2026-12-01 — corrections 0.12.11 (postes réels + vrai serv
     runMigrations(shop.db);
     await shop.synchroniser();
     await renams.synchroniser();
-    expect(renams.produits.findById(produitId)).toMatchObject({ carreauxParCarton: 11, prix: 7200 });
+    expect(renams.produits.findById(produitId)).toMatchObject({ carreauxParCarton: 11, seuilAlerte: 5, prix: 7200 });
     // Une seconde exécution ne renvoie rien.
     const avant = (shop.db.prepare("SELECT COUNT(*) n FROM boite_envoi").get() as { n: number }).n;
     runMigrations(shop.db);

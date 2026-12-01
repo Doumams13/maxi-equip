@@ -1735,7 +1735,7 @@ function rattraperCarreauxEtSeuilsUneFois(db: Database.Database): void {
   const produits = db
     .prepare(
       `SELECT id, modele_id, taille, taille_tri, largeur, hauteur, reference, prix, unite_vente, caracteristiques, marque, carreaux_par_carton, seuil_alerte, updated_at
-       FROM produits WHERE modele_id IS NOT NULL AND deleted_at IS NULL AND carreaux_par_carton IS NOT NULL`
+       FROM produits WHERE modele_id IS NOT NULL AND deleted_at IS NULL AND (carreaux_par_carton IS NOT NULL OR seuil_alerte > 0)`
     )
     .all() as {
     id: string;
@@ -1773,6 +1773,7 @@ function rattraperCarreauxEtSeuilsUneFois(db: Database.Database): void {
       caracteristiques: p.caracteristiques,
       marque: p.marque,
       carreauxParCarton: p.carreaux_par_carton,
+      seuilAlerte: p.seuil_alerte > 0 ? p.seuil_alerte : null,
       completerSeulement: true,
       updatedAt: p.updated_at,
     };

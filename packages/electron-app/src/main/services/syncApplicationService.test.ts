@@ -114,8 +114,9 @@ describe("SyncApplicationService.appliquer (base réelle)", () => {
     expect(mouvementRepository.findById("m1")).toMatchObject({ type: "transfert", emplacementId: null });
   });
 
+  // Mouvement RÉCENT : l'article arrive au rattrapage du catalogue (un ancien mouvement de plus de 24 h, lui, garde un article archivé — 0.12.11, voir audit0_12_11.test.ts).
   it("dépendance pas encore résolvable localement (produit inconnu) : renvoie false, rien d'écrit", () => {
-    const traitee = service.appliquer("sortie", { mouvementId: "m1", produitId: "produit-inconnu", emplacementId: "shop", quantite: 5, date: "2026-01-01T00:00:00.000Z", utilisateurId: null });
+    const traitee = service.appliquer("sortie", { mouvementId: "m1", produitId: "produit-inconnu", emplacementId: "shop", quantite: 5, date: new Date().toISOString(), utilisateurId: null });
 
     expect(traitee).toBe(false);
     expect(mouvementRepository.findById("m1")).toBeNull();
@@ -225,7 +226,7 @@ describe("SyncApplicationService.appliquer (base réelle)", () => {
     });
 
     it("dépendance pas encore résolvable (produit inconnu) : échec, jamais de notification", () => {
-      const traitee = serviceAvecNotifications.appliquer("sortie", { mouvementId: "m1", produitId: "produit-inconnu", emplacementId: "shop", quantite: 5, date: "2026-01-01T00:00:00.000Z", utilisateurId: null });
+      const traitee = serviceAvecNotifications.appliquer("sortie", { mouvementId: "m1", produitId: "produit-inconnu", emplacementId: "shop", quantite: 5, date: new Date().toISOString(), utilisateurId: null });
 
       expect(traitee).toBe(false);
       expect(notificationRepository.listerRecentes()).toHaveLength(0);

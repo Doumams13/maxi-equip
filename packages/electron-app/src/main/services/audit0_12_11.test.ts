@@ -221,6 +221,32 @@ describe("Audit du 2026-12-01 — corrections 0.12.11 (postes réels + vrai serv
     expect(santeServeur.recuLe).toBeTruthy();
   });
 
+  it("santé du PC-Maintenancier (10 refusés) : anciens mouvements sur un article disparu et annulations d'anciens doublons ne restent plus bloqués", async () => {
+    const maint = poste("poste-maintenancier");
+    maint.db.prepare("INSERT INTO emplacements (id, nom, type, ville, est_point_de_vente, created_at, updated_at) VALUES ('depot-akanda', 'Akanda', 'depot', 'Libreville', 0, ?, ?)").run(T0, T0);
+    maint.db.prepare("INSERT INTO produits (id, motif, type, taille, taille_tri, reference, prix, seuil_alerte, created_at, updated_at) VALUES ('p1', 'Nuances', 'Sol', '30 × 30 cm', 900, 'FGP33026C', 7650, 0, ?, ?)").run(T0, T0);
+    const shopJwt = signerJwt({ sub: "poste-shop", role: "app" }, SECRET, 3600);
+    const push = (operations: unknown[]) => router.dispatch({ method: "POST", path: "/v1/sync/push", headers: { authorization: `Bearer ${shopJwt}` }, query: {}, body: { operations } });
+    // Entrée de stock du 30/09 sur un article qui n'existe plus nulle part.
+    const mouvementId = randomUUID();
+    await push([{ entityType: "entree", entityId: mouvementId, payload: { mouvementId, produitId: "ae8b25b0-1c34-437a-9a8f-d4d2574e8a13", emplacementId: "depot-akanda", quantite: 200, date: "2026-09-30T11:14:14.812Z", utilisateurId: null } }]);
+    // FAC-2026-0067 : ancienne version (ancien format) annulée, l'autre version active porte le même numéro ici.
+    maint.factures.creerDepuisServeur({
+      id: "active-0067", numero: "FAC-2026-0067", date: T0, emplacementId: SHOP_ID, clientNom: "OBAS", clientTelephone: null, clientAdresse: null,
+      vendeurUtilisateurId: VENDEUR, vendeurNomManuel: null, modeReglement: "Espèces", lignes: [], total: 1, remise: 0, statutPaiement: "payee", montantPaye: 1, identiteSnapshot: null,
+    });
+    const ancienne = await venteAncienFormat(router, shopJwt, "FAC-2026-0067", "p1");
+    await push([{ entityType: "annulation", entityId: randomUUID(), payload: { factureId: ancienne, motifAnnulation: "Erreur", annuleeLe: "2026-10-26T13:36:27.505Z", annuleePar: VENDEUR } }]);
+
+    await maint.synchroniser();
+    const sante = calculerSante(maint.db, "0.12.11");
+    expect(sante.refusees).toBe(0);
+    expect(maint.db.prepare("SELECT motif, deleted_by FROM produits WHERE id = 'ae8b25b0-1c34-437a-9a8f-d4d2574e8a13'").get()).toEqual({ motif: "Article supprimé", deleted_by: "archive-synchro" });
+    expect(maint.db.prepare("SELECT quantite FROM mouvements WHERE id = ?").get(mouvementId)).toEqual({ quantite: 200 });
+    // La facture active n'est jamais touchée par l'annulation de l'ancienne version.
+    expect(maint.factures.findById("active-0067")?.annuleeLe ?? null).toBeNull();
+  });
+
   it("un poste qui a DÉJÀ marqué ces anciennes ventes comme traitées (avant la 0.12.11) les réapplique une fois à la mise à jour", async () => {
     const patron = poste("poste-patron");
     patron.db.prepare("INSERT INTO produits (id, motif, type, taille, taille_tri, reference, prix, seuil_alerte, created_at, updated_at) VALUES ('p1', 'Nuances', 'Sol', '30 × 30 cm', 900, 'FGP33026C', 7650, 0, ?, ?)").run(T0, T0);

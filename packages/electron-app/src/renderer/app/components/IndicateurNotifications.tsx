@@ -70,6 +70,11 @@ export function IndicateurNotifications({
     return () => document.removeEventListener("mousedown", fermerSiExterieur);
   }, []);
 
+  async function handleToutMarquerLu() {
+    await window.maxiEquip.notificationsMarquerToutesLues();
+    void recharger();
+  }
+
   async function handleClicNotification(n: Notification) {
     if (!n.lue) {
       await window.maxiEquip.notificationsMarquerLue(n.id);
@@ -145,9 +150,33 @@ export function IndicateurNotifications({
               fontWeight: 700,
               color: defaultTokens.colors.textFaint,
               borderBottom: `1px solid ${defaultTokens.colors.borderSoft}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              position: "sticky",
+              top: 0,
+              background: "#fff",
             }}
           >
             Notifications
+            {/* Demande utilisateur (2026-12-01) : tout marquer comme lu en un clic. */}
+            {/* Toujours visible (grisé s'il n'y a rien à marquer), pour qu'on sache où il se trouve. */}
+            <button
+              onClick={() => void handleToutMarquerLu()}
+              disabled={nonLues === 0}
+              style={{
+                border: "none",
+                background: "transparent",
+                color: nonLues > 0 ? defaultTokens.colors.accent : defaultTokens.colors.textFaint,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: nonLues > 0 ? "pointer" : "default",
+                padding: 0,
+              }}
+            >
+              Tout marquer comme lu
+            </button>
           </div>
           {notifications.length === 0 ? (
             <div style={{ padding: 16, fontSize: 12.5, color: defaultTokens.colors.textFaint }}>Aucune notification pour le moment.</div>

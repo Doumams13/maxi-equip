@@ -452,14 +452,17 @@ export class FactureRepository {
         // — la facture était refusée indéfiniment. On crée un article ARCHIVÉ
         // (jamais proposé à la vente) depuis l'instantané de la ligne ; si le
         // vrai article arrive plus tard, il le remplace (voir ProduitRepository).
-        const produitConnu = this.db.prepare("SELECT 1 FROM produits WHERE id = ?");
-        const insererArchive = this.db.prepare(
-          `INSERT INTO produits (id, modele_id, motif, type, taille, taille_tri, reference, prix, seuil_alerte, unite_vente, caracteristiques, deleted_at, deleted_by, created_at, updated_at)
-           VALUES (?, NULL, ?, '', ?, 0, ?, ?, 0, ?, ?, ?, '${ARCHIVE_SYNCHRO}', '1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z')`
-        );
         for (const ligne of facture.lignes) {
-          if (ligne.produitId && !produitConnu.get(ligne.produitId)) {
-            insererArchive.run(ligne.produitId, ligne.motif, ligne.taille, ligne.reference ?? "", ligne.prixUnitaire, ligne.uniteVente ?? null, ligne.caracteristiques ?? null, facture.date);
+          if (ligne.produitId) {
+            this.creerProduitArchiveSiAbsent(ligne.produitId, {
+              motif: ligne.motif,
+              taille: ligne.taille,
+              reference: ligne.reference ?? "",
+              prix: ligne.prixUnitaire,
+              uniteVente: ligne.uniteVente ?? null,
+              caracteristiques: ligne.caracteristiques ?? null,
+              date: facture.date,
+            });
           }
         }
         for (const ligne of facture.lignes) {
@@ -939,6 +942,37 @@ export class FactureRepository {
       | { repartition_json: string; releve_json: string }
       | undefined;
     return ligne ? { repartition: JSON.parse(ligne.repartition_json), releve: JSON.parse(ligne.releve_json) } : null;
+  }
+
+  /**
+   * 0.12.11 — article ARCHIVÉ (jamais proposé à la vente) pour un article
+   * référencé par une facture ou un mouvement reçu mais inconnu ici (supprimé
+   * du catalogue avant l'installation de ce poste). `true` si créé. Le vrai
+   * article le remplace s'il arrive plus tard (voir ProduitRepository).
+   */
+  creerProduitArchiveSiAbsent(
+    produitId: string,
+    instantane: { motif: string; taille: string; reference: string; prix: number; uniteVente: string | null; caracteristiques: string | null; date: string }
+  ): boolean {
+    if (this.db.prepare("SELECT 1 FROM produits WHERE id = ?").get(produitId)) return false;
+    this.db
+      .prepare(
+        `INSERT INTO produits (id, modele_id, motif, type, taille, taille_tri, reference, prix, seuil_alerte, unite_vente, caracteristiques, deleted_at, deleted_by, created_at, updated_at)
+         VALUES (?, NULL, ?, '', ?, 0, ?, ?, 0, ?, ?, ?, '${ARCHIVE_SYNCHRO}', '1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z')`
+      )
+      .run(produitId, instantane.motif, instantane.taille, instantane.reference, instantane.prix, instantane.uniteVente, instantane.caracteristiques, instantane.date);
+    return true;
+  }
+
+  /**
+   * 0.12.11 — la vente de cette facture a bien été reçue mais volontairement
+   * pas enregistrée ici (ancien doublon de numéro, voir
+   * SyncApplicationService.appliquerVente) : son annulation n'a rien à annuler.
+   */
+  venteRecueSansFacture(factureId: string): boolean {
+    if (this.db.prepare("SELECT 1 FROM factures WHERE id = ?").get(factureId)) return false;
+    const existeTable = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_recu'").get();
+    return !!existeTable && !!this.db.prepare("SELECT 1 FROM sync_recu WHERE entity_type = 'vente' AND entity_id = ? AND applique = 1").get(factureId);
   }
 
   /** 0.12.11 — point de vente local (les ventes d'avant la Phase 3 n'indiquaient pas d'emplacement). */

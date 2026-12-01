@@ -150,12 +150,15 @@ export class SyncApplicationService {
 
   private appliquerAnnulation(payload: unknown): boolean {
     const p = payload as { factureId: string; motifAnnulation: string; annuleeLe: string; annuleePar: string };
-    return this.factureRepository.appliquerAnnulationDepuisServeur({
+    const traitee = this.factureRepository.appliquerAnnulationDepuisServeur({
       factureId: p.factureId,
       motif: p.motifAnnulation,
       annuleeLe: p.annuleeLe,
       annuleePar: p.annuleePar,
     }).traitee;
+    // 0.12.11 — annulation d'une ancienne facture volontairement non enregistrée ici
+    // (doublon de numéro d'octobre) : rien à annuler, jamais une attente sans fin.
+    return traitee || this.factureRepository.venteRecueSansFacture(p.factureId);
   }
 
   private appliquerMouvement(type: "entree" | "sortie" | "transfert", payload: unknown): boolean {
@@ -173,6 +176,25 @@ export class SyncApplicationService {
     };
 
     const estNouveau = this.mouvementRepository.findById(p.mouvementId) === null;
+    // 0.12.11 (santé de la synchronisation, PC-Maintenancier) : anciens
+    // mouvements de septembre–octobre sur des articles qui n'existent plus
+    // nulle part — refusés indéfiniment. Article archivé "Article supprimé",
+    // pour garder l'historique ; jamais de notification pour eux.
+    // Seulement pour un mouvement de plus de 24 h : un article tout juste créé ailleurs arrive
+    // au rattrapage du catalogue du même cycle, il ne doit jamais devenir "Article supprimé".
+    const ancien = Date.now() - new Date(p.date).getTime() > 24 * 60 * 60 * 1000;
+    const articleArchive =
+      estNouveau &&
+      ancien &&
+      this.factureRepository.creerProduitArchiveSiAbsent(p.produitId, {
+        motif: "Article supprimé",
+        taille: "",
+        reference: "",
+        prix: 0,
+        uniteVente: null,
+        caracteristiques: null,
+        date: p.date,
+      });
 
     const applique = this.mouvementRepository.creerDepuisServeur({
       id: p.mouvementId,
@@ -186,7 +208,7 @@ export class SyncApplicationService {
       utilisateurId: p.utilisateurId,
     });
 
-    if (applique && estNouveau) this.notifierMouvement(type, p);
+    if (applique && estNouveau && !articleArchive) this.notifierMouvement(type, p);
     return applique;
   }
 

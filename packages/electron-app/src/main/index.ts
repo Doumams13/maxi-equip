@@ -456,6 +456,8 @@ app.whenReady().then(async () => {
     syncService.definirRattrapageCatalogue(modeleRepository, produitRepository, new CatalogueSyncService());
     // Phase 5 (référentiel commun), sous-phase 5.4 — voir syncService.ts.
     syncService.definirRattrapageReferentiel(categorieRepository, sousCategorieRepository, sousCategorieChampRepository, new ReferentielSyncService());
+    // 0.12.12 — doublons du 2026-11-27 : un poste adopte les catégories du serveur (voir dedoublonnageReferentiel.ts).
+    syncService.definirDedoublonnageReferentiel(db);
     // Correction "visibilité croisée Factures/Historique entre postes" (2026-10-27), Phase 4 — voir syncService.ts.
     // Système multiposte fiable (2026-10-28), Phase E — notificationRepository/
     // produitRepository/emplacementRepository servent UNIQUEMENT à composer

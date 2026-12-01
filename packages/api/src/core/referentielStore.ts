@@ -37,15 +37,43 @@ export type {
  * sous-phase.
  */
 
-export function appliquerOperationCategorie(payload: CategorieCataloguePayload): Promise<{ applique: boolean }> {
+/**
+ * 0.12.12 (doublons du 2026-11-27) — un poste installé de zéro crée les
+ * catégories prédéfinies avec ses PROPRES identifiants, puis les envoie
+ * (rattrapage proactif) : le serveur les ajoutait à côté de celles déjà
+ * connues (20 catégories, 88 sous-catégories, 18 champs en double). Un
+ * élément envoyé par ce rattrapage est désormais IGNORÉ quand il ferait
+ * doublon : catégorie de même nom déjà active, sous-catégorie dont la
+ * catégorie n'existe pas ici, champ dont la sous-catégorie n'existe pas
+ * ici. Le poste adopte ensuite les éléments du serveur (voir
+ * dedoublonnageReferentiel.ts côté application). Une création normale
+ * (faite par un utilisateur) n'est jamais concernée.
+ */
+const normaliser = (nom: string) => nom.trim().toLocaleLowerCase("fr");
+
+export async function appliquerOperationCategorie(payload: CategorieCataloguePayload): Promise<{ applique: boolean }> {
+  if (payload.rattrapageProactif && payload.operation !== "delete") {
+    const categories = await getStorage().listerCategoriesActives();
+    const memeId = categories.some((c) => c.id === payload.categorieId);
+    const doublon = categories.some((c) => c.id !== payload.categorieId && !c.deletedAt && normaliser(c.nom) === normaliser(payload.nom));
+    if (!memeId && doublon) return { applique: false };
+  }
   return getStorage().appliquerOperationCategorie(payload);
 }
 
-export function appliquerOperationSousCategorie(payload: SousCategorieCataloguePayload): Promise<{ applique: boolean }> {
+export async function appliquerOperationSousCategorie(payload: SousCategorieCataloguePayload): Promise<{ applique: boolean }> {
+  if (payload.rattrapageProactif && payload.operation !== "delete") {
+    const categories = await getStorage().listerCategoriesActives();
+    if (!categories.some((c) => c.id === payload.categorieId && !c.deletedAt)) return { applique: false };
+  }
   return getStorage().appliquerOperationSousCategorie(payload);
 }
 
-export function appliquerOperationSousCategorieChamp(payload: SousCategorieChampCataloguePayload): Promise<{ applique: boolean }> {
+export async function appliquerOperationSousCategorieChamp(payload: SousCategorieChampCataloguePayload): Promise<{ applique: boolean }> {
+  if (payload.rattrapageProactif && payload.operation !== "delete") {
+    const sousCategories = await getStorage().listerSousCategoriesActives();
+    if (!sousCategories.some((s) => s.id === payload.sousCategorieId && !s.deletedAt)) return { applique: false };
+  }
   return getStorage().appliquerOperationSousCategorieChamp(payload);
 }
 

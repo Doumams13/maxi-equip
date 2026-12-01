@@ -1,3 +1,4 @@
+import { retirerCopiesLocalesDuReferentiel } from "./dedoublonnageReferentiel.js";
 import { BoiteEnvoiRepository } from "../repositories/boiteEnvoiRepository.js";
 import { SyncRepository } from "../repositories/syncRepository.js";
 import { getConfigurationSync } from "./syncConfig.js";
@@ -538,6 +539,8 @@ export class SyncService {
             for (const c of resultat.categories) this.rattrapageReferentiel.categorieRepository.creerDepuisServeur(c);
             for (const sc of resultat.sousCategories) this.rattrapageReferentiel.sousCategorieRepository.creerDepuisServeur(sc, sc.unitesAutorisees);
             for (const champ of resultat.sousCategorieChamps) this.rattrapageReferentiel.sousCategorieChampRepository.creerDepuisServeur(champ);
+            // 0.12.12 — copies locales inutilisées des catégories prédéfinies : le poste adopte celles du serveur.
+            if (this.dbDedoublonnage) retirerCopiesLocalesDuReferentiel(this.dbDedoublonnage, resultat.categories);
           }
         } catch (err) {
           // Même principe que les rattrapages ci-dessus — jamais faire échouer la synchronisation pour ça, retenté au prochain cycle.
@@ -615,6 +618,12 @@ export class SyncService {
   }
 
   private surSynchronisationReussie?: () => void;
+  private dbDedoublonnage?: import("better-sqlite3-multiple-ciphers").Database;
+
+  /** 0.12.12 — active le retrait des copies locales inutilisées des catégories prédéfinies (voir dedoublonnageReferentiel.ts). */
+  definirDedoublonnageReferentiel(db: import("better-sqlite3-multiple-ciphers").Database): void {
+    this.dbDedoublonnage = db;
+  }
 
   /** 0.12.11 — appelé après chaque synchronisation réussie (santé de la synchronisation, voir santeSynchronisation.ts). */
   definirSurSynchronisationReussie(fn: () => void): void {

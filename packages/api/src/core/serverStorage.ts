@@ -416,6 +416,8 @@ export interface PromotionRow {
  * cette information pour son propre usage.
  */
 export interface CategorieCataloguePayload {
+  /** 0.12.12 — envoyé par le rattrapage proactif d'un poste : ignoré s'il ferait doublon d'un élément déjà connu du serveur. */
+  rattrapageProactif?: boolean;
   operation: "create" | "update" | "delete";
   categorieId: string;
   nom: string;
@@ -444,6 +446,8 @@ export interface CategorieRow {
  * table de projection indépendante pour les unités).
  */
 export interface SousCategorieCataloguePayload {
+  /** 0.12.12 — envoyé par le rattrapage proactif d'un poste : ignoré s'il ferait doublon d'un élément déjà connu du serveur. */
+  rattrapageProactif?: boolean;
   operation: "create" | "update" | "delete";
   sousCategorieId: string;
   categorieId: string;
@@ -473,6 +477,8 @@ export interface SousCategorieRow {
  * soit répliquable par upsert LWW comme toute autre modification).
  */
 export interface SousCategorieChampCataloguePayload {
+  /** 0.12.12 — envoyé par le rattrapage proactif d'un poste : ignoré s'il ferait doublon d'un élément déjà connu du serveur. */
+  rattrapageProactif?: boolean;
   operation: "create" | "update" | "delete";
   champId: string;
   sousCategorieId: string;

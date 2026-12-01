@@ -291,6 +291,8 @@ export function validerOperationEmplacement(payload: unknown): EmplacementCatalo
 export function validerOperationCategorie(payload: unknown): CategorieCataloguePayload {
   if (!estObjetPlain(payload)) throw new ValidationError("Le payload 'categorie' doit être un objet.");
   return {
+    // 0.12.12 — rattrapage proactif d'un poste (voir referentielStore.ts) : jamais de doublon d'un élément déjà connu.
+    rattrapageProactif: payload["rattrapageProactif"] === true,
     operation: operation(payload["operation"]),
     categorieId: uuid(payload["categorieId"], "categorieId"),
     nom: texte(payload["nom"], "nom", 150),
@@ -339,6 +341,8 @@ function unitesAutoriseesOuNull(valeur: unknown, champ: string): UniteVenteValid
 export function validerOperationSousCategorie(payload: unknown): SousCategorieCataloguePayload {
   if (!estObjetPlain(payload)) throw new ValidationError("Le payload 'sous_categorie' doit être un objet.");
   return {
+    // 0.12.12 — rattrapage proactif d'un poste (voir referentielStore.ts) : jamais de doublon d'un élément déjà connu.
+    rattrapageProactif: payload["rattrapageProactif"] === true,
     operation: operation(payload["operation"]),
     sousCategorieId: uuid(payload["sousCategorieId"], "sousCategorieId"),
     categorieId: uuid(payload["categorieId"], "categorieId"),
@@ -379,6 +383,8 @@ function valeursAutoriseesOuNull(valeur: unknown, champ: string): string[] | nul
 export function validerOperationSousCategorieChamp(payload: unknown): SousCategorieChampCataloguePayload {
   if (!estObjetPlain(payload)) throw new ValidationError("Le payload 'sous_categorie_champ' doit être un objet.");
   return {
+    // 0.12.12 — rattrapage proactif d'un poste (voir referentielStore.ts) : jamais de doublon d'un élément déjà connu.
+    rattrapageProactif: payload["rattrapageProactif"] === true,
     operation: operation(payload["operation"]),
     champId: uuid(payload["champId"], "champId"),
     sousCategorieId: uuid(payload["sousCategorieId"], "sousCategorieId"),

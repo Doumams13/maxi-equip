@@ -42,6 +42,19 @@ import { enqueueCategorieSync, enqueueSousCategorieSync, enqueueSousCategorieCha
  * champs, chaque niveau dépendant du précédent côté serveur (mêmes clés
  * étrangères que le catch-up, voir referentielStore.ts côté API).
  */
+
+/**
+ * 0.12.12 (doublons du 2026-11-27) — marque les envois de CE rattrapage : le
+ * serveur ignore alors un élément qui ferait doublon d'un élément déjà connu
+ * (voir referentielStore.ts côté API). Ne touche que les entrées encore en
+ * attente du type concerné, déposées dans la même transaction.
+ */
+function marquerRattrapageProactif(db: Database.Database, entityType: string): void {
+  db.prepare(
+    "UPDATE boite_envoi SET payload_json = json_set(payload_json, '$.rattrapageProactif', json('true')) WHERE entity_type = ? AND status = 'pending'"
+  ).run(entityType);
+}
+
 export function executerRattrapageProactifReferentiel(
   db: Database.Database,
   boiteEnvoiRepository: BoiteEnvoiRepository,
@@ -55,6 +68,7 @@ export function executerRattrapageProactifReferentiel(
       for (const c of categorieRepository.list()) {
         enqueueCategorieSync(boiteEnvoiRepository, c, "create");
       }
+      marquerRattrapageProactif(db, "categorie");
     });
     deposerCategories();
   }
@@ -66,6 +80,7 @@ export function executerRattrapageProactifReferentiel(
         const unitesAutorisees = config.configuree ? config.unites : null;
         enqueueSousCategorieSync(boiteEnvoiRepository, sc, unitesAutorisees, "create");
       }
+      marquerRattrapageProactif(db, "sous_categorie");
     });
     deposerSousCategories();
   }
@@ -77,6 +92,7 @@ export function executerRattrapageProactifReferentiel(
           enqueueSousCategorieChampSync(boiteEnvoiRepository, champ, "create");
         }
       }
+      marquerRattrapageProactif(db, "sous_categorie_champ");
     });
     deposerChamps();
   }
